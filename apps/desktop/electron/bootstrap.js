@@ -72,6 +72,67 @@ function pythonExe(env) {
     : path.join(env.venvDir, 'bin', 'python')
 }
 
+/**
+ * A venv records an ABSOLUTE path to the Python it was built from. Moving the
+ * app therefore breaks it permanently — and the installer moves it the moment
+ * it switches between per-user (%LOCALAPPDATA%\Programs) and per-machine
+ * (C:\Program Files). The venv itself looks perfectly healthy; the only
+ * symptom is the launcher printing "No Python at ..." and the backend exiting
+ * before it serves anything.
+ *
+ * So never trust the "already set up" marker on its own: check that the base
+ * interpreter is still where pyvenv.cfg says. If it moved but the bundled
+ * runtime is the same major.minor, rewrite the paths — that keeps the several
+ * GB of installed packages. Only a genuine version change justifies rebuilding.
+ *
+ * Returns 'ok' | 'repaired' | 'rebuild'.
+ */
+function repairMovedVenv(env, onStatus) {
+  const cfgPath = path.join(env.venvDir, 'pyvenv.cfg')
+  if (!fs.existsSync(cfgPath)) return 'ok'        // nothing built yet
+  let cfg
+  try {
+    cfg = fs.readFileSync(cfgPath, 'utf8')
+  } catch {
+    return 'rebuild'
+  }
+  const home = (cfg.match(/^home\s*=\s*(.+)$/m) || [])[1]
+  if (!home) return 'rebuild'
+  const exeName = WIN ? 'python.exe' : 'python3'
+  if (fs.existsSync(path.join(home.trim(), exeName))) return 'ok'   // still there
+
+  const bundledPython = WIN
+    ? path.join(env.resourcesPath, 'python', 'python.exe')
+    : path.join(env.resourcesPath, 'python', 'bin', 'python3')
+  if (!fs.existsSync(bundledPython)) return 'rebuild'
+
+  // site-packages are only portable within the same major.minor
+  const want = (cfg.match(/^version\s*=\s*(\d+)\.(\d+)/m) || [])
+  let have = ''
+  try {
+    have = require('child_process').execFileSync(bundledPython,
+      ['-c', 'import sys;print("%d.%d" % sys.version_info[:2])'],
+      { encoding: 'utf8', timeout: 20000 }).trim()
+  } catch {
+    return 'rebuild'
+  }
+  if (!want[1] || `${want[1]}.${want[2]}` !== have) return 'rebuild'
+
+  const newHome = path.dirname(bundledPython)
+  const rewritten = cfg
+    .replace(/^home\s*=.*$/m, `home = ${newHome}`)
+    .replace(/^executable\s*=.*$/m, `executable = ${bundledPython}`)
+    .replace(/^command\s*=.*$/m,
+      `command = ${bundledPython} -m venv ${env.venvDir}`)
+  try {
+    fs.writeFileSync(cfgPath, rewritten)
+  } catch {
+    return 'rebuild'
+  }
+  onStatus('Repairing the Python environment after the app moved…')
+  return 'repaired'
+}
+
 async function ensureTools(env, onStatus) {
   const binDir = path.join(env.userData, 'bin')
   fs.mkdirSync(binDir, { recursive: true })
@@ -178,6 +239,13 @@ async function ensureEnvironment(opts) {
   env.venvDir = path.join(env.userData, 'venv')
   env.python = pythonExe(env)
 
+  // the app may have been installed somewhere else since the venv was built
+  if (repairMovedVenv(env, onStatus) === 'rebuild'
+      && fs.existsSync(env.venvDir)) {
+    onStatus('Python environment is unusable — rebuilding it…')
+    fs.rmSync(env.venvDir, { recursive: true, force: true })
+  }
+
   const marker = path.join(env.venvDir, '.mity-core-ok')
   if (!fs.existsSync(marker)) {
     const bundledPython = WIN
@@ -201,4 +269,5 @@ async function ensureEnvironment(opts) {
   return env
 }
 
-module.exports = { ensureEnvironment, detectDevice, run, download, pythonExe }
+module.exports = { ensureEnvironment, detectDevice, run, download, pythonExe,
+                   repairMovedVenv }

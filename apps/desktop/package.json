@@ -12,7 +12,8 @@
   "scripts": {
     "dev": "cross-env MITY_DEV=1 electron .",
     "dist": "electron-builder",
-    "dist:dir": "electron-builder --dir"
+    "dist:dir": "electron-builder --dir",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "electron-updater": "^6.3.9"

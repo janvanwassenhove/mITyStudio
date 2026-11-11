@@ -81,6 +81,9 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           npm ci
+          # the venv self-repair only ever runs on a user's machine after an
+          # install moves, so it has to be guarded here or not at all
+          npm test
           npx electron-builder --win --publish never
 
       - name: Write release notes (with screenshots)
