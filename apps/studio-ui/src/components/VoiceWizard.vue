@@ -103,7 +103,8 @@ async function check(blob: Blob) {
     const asset = await api.upload<Asset>('/voice/recordings/upload', blob,
       `wizard-reading-${Date.now()}.${ext}`, { source: 'live_recording', tags: 'wizard,reading' })
     const qa = await api.post<Qa>(`/voice/recordings/${asset.id}/qa`)
-    if ((qa.duration ?? 0) < MIN_SECONDS && !qa.issue_codes.includes('too_short')) {
+    // no duration: the recording could not be read, which says enough
+    if (qa.duration !== undefined && qa.duration < MIN_SECONDS && !qa.issue_codes.includes('too_short')) {
       qa.issue_codes.push('too_short')
       if (qa.verdict === 'pass') qa.verdict = 'warn'
     }

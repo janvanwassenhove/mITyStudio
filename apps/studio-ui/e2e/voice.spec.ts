@@ -59,6 +59,24 @@ test('a voice is made by reading one text, only with consent', async ({ page, re
   expect(made.source_recording_ids).toHaveLength(1)
 })
 
+test('a recording that cannot be read asks for a new one', async ({ page }) => {
+  await singer(page, {})
+  await page.route('**/api/voice/recordings/*/qa', (r) => r.fulfill({ json: {
+    verdict: 'fail', issues: [], tips: [], issue_codes: ['unreadable'] } }))
+  await page.goto('/voices?lang=en')
+  await page.getByRole('button', { name: en.voices.newVoice }).click()
+  const dialog = page.locator('dialog')
+  await dialog.locator('input').first().fill('Unreadable')
+  await dialog.getByRole('checkbox').check()
+  await dialog.getByRole('button', { name: en.common.continue }).click()
+  await dialog.getByRole('button', { name: en.wizard.record }).click()
+  await page.waitForTimeout(1000)
+  await dialog.getByRole('button', { name: new RegExp(en.common.stop) }).click()
+  await expect(dialog.getByText(en.wizard.qa.unreadable)).toBeVisible()
+  await expect(dialog.getByText(en.wizard.qa.too_short)).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: en.wizard.createProfile })).toBeDisabled()
+})
+
 test('installing shows what it takes, how far it is and what went wrong', async ({ page }) => {
   await singer(page, {})
   await page.goto('/voices?lang=en')
