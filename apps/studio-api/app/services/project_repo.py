@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 import uuid
 
@@ -55,6 +56,12 @@ def save_stems(rendered: SongProject) -> SongProject:
     return save_project(current)
 
 
+# On Windows a file cannot be replaced while it is being read, nor read while
+# it is being replaced. Within this process they take turns; the retries are
+# for the MCP server, which is another process.
+_turn = threading.Lock()
+
+
 def _write_atomic(path, text: str) -> None:
     """Replace the file in one step: the MCP server is a second process, so
     the app must never read a half-written project."""
@@ -62,13 +69,27 @@ def _write_atomic(path, text: str) -> None:
     tmp.write_text(text, encoding="utf-8")
     for attempt in range(20):
         try:
-            os.replace(tmp, path)
+            with _turn:
+                os.replace(tmp, path)
             return
         except PermissionError:      # Windows: a reader has the file open
             if attempt == 19:
                 tmp.unlink(missing_ok=True)
                 raise
             time.sleep(0.05)
+
+
+def _read(path) -> str:
+    """The other side of _write_atomic."""
+    for attempt in range(20):
+        try:
+            with _turn:
+                return path.read_text(encoding="utf-8")
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.02)
+    raise AssertionError("unreachable")
 
 
 # --- changes made from outside the app (MCP) ------------------------------
@@ -82,7 +103,7 @@ def _external_path(project_id: str):
 
 def external_revision(project_id: str) -> str:
     try:
-        return _external_path(project_id).read_text(encoding="utf-8").strip()
+        return _read(_external_path(project_id)).strip()
     except OSError:
         return ""
 
@@ -94,10 +115,11 @@ def mark_external_change(project_id: str) -> str:
 
 
 def load_project(project_id: str) -> SongProject:
-    path = _project_path(project_id)
-    if not path.exists():
-        raise ProjectNotFound(project_id)
-    return SongProject.model_validate_json(path.read_text(encoding="utf-8"))
+    try:
+        text = _read(_project_path(project_id))
+    except FileNotFoundError:
+        raise ProjectNotFound(project_id) from None
+    return SongProject.model_validate_json(text)
 
 
 def delete_project(project_id: str) -> None:
@@ -122,7 +144,7 @@ def list_projects() -> list[dict]:
         if not f.exists():
             continue
         try:
-            data = json.loads(f.read_text(encoding="utf-8"))
+            data = json.loads(_read(f))
             out.append({
                 "id": data.get("id", p.name),
                 "title": data.get("title", p.name),

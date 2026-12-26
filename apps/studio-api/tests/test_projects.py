@@ -137,3 +137,32 @@ def test_a_refused_edit_is_not_reported_as_done(client):
 def test_unknown_project_404(client):
     assert client.get("/api/projects/missing").status_code == 404
     assert client.put("/api/projects/missing", json={"title": "x"}).status_code == 404
+
+
+def test_reading_while_saving_never_fails(workspace):
+    """Windows refuses a read for a moment while a file is being replaced."""
+    import threading
+    import time
+
+    from app.models.song import SongProject
+    from app.services import project_repo
+    p = project_repo.save_project(SongProject(title="busy"))
+    end, errors = time.monotonic() + 3, []
+
+    def run(action):
+        while time.monotonic() < end:
+            try:
+                action()
+            except Exception as e:  # noqa: BLE001 - reported below
+                errors.append(repr(e))
+                return
+
+    threads = [threading.Thread(target=run, args=(a,)) for a in (
+        lambda: project_repo.save_project(p.model_copy(deep=True)),
+        *[lambda: project_repo.load_project(p.id)] * 3,
+        project_repo.list_projects)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
