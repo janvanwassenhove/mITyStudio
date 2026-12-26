@@ -6,6 +6,7 @@ const { spawn, execFileSync } = require('child_process')
 const path = require('path')
 const fs = require('fs')
 const https = require('https')
+const crypto = require('crypto')
 
 const WIN = process.platform === 'win32'
 
@@ -133,6 +134,37 @@ function repairMovedVenv(env, onStatus) {
   return 'repaired'
 }
 
+/**
+ * Install the core packages on first run, and again whenever an update ships a
+ * different requirements-core.txt. The marker holds that file's hash; markers
+ * from before this check hold a date, so those installs catch up once.
+ * An update that cannot reach the internet still starts: the new features
+ * report what is missing, and the next start tries again.
+ */
+async function ensureCorePackages(env, onStatus, runner = run) {
+  const marker = path.join(env.venvDir, '.mity-core-ok')
+  const requirements = path.join(env.backendDir, 'requirements-core.txt')
+  const wanted = crypto.createHash('sha256')
+    .update(fs.readFileSync(requirements, 'utf8').replace(/\r\n/g, '\n')).digest('hex')
+  const firstRun = !fs.existsSync(marker)
+  if (!firstRun && fs.readFileSync(marker, 'utf8').trim() === wanted) return 'ok'
+  onStatus(firstRun
+    ? 'Installing the audio engine (a few minutes, first run only)…'
+    : 'Installing new components for this update…')
+  try {
+    await runner(env.python, ['-m', 'pip', 'install', '--no-input', '-r', requirements],
+      {}, (l) => {
+        if (/Collecting|Installing|Downloading/.test(l)) onStatus(l.slice(0, 70))
+      })
+  } catch (e) {
+    if (firstRun) throw e
+    console.log('[boot] could not update packages:', e.message)
+    return 'failed'
+  }
+  fs.writeFileSync(marker, wanted)
+  return 'installed'
+}
+
 async function ensureTools(env, onStatus) {
   const binDir = path.join(env.userData, 'bin')
   fs.mkdirSync(binDir, { recursive: true })
@@ -256,13 +288,8 @@ async function ensureEnvironment(opts) {
     }
     onStatus('First run: creating the Python environment…')
     await run(bundledPython, ['-m', 'venv', env.venvDir], {}, onStatus)
-    onStatus('Installing the audio engine (a few minutes, first run only)…')
-    await run(env.python, ['-m', 'pip', 'install', '--no-input', '-r',
-      path.join(env.backendDir, 'requirements-core.txt')], {}, (l) => {
-      if (/Collecting|Installing|Downloading/.test(l)) onStatus(l.slice(0, 70))
-    })
-    fs.writeFileSync(marker, new Date().toISOString())
   }
+  await ensureCorePackages(env, onStatus)
 
   env.tools = await ensureTools(env, onStatus)
   seedWorkspace(env, onStatus)
@@ -270,4 +297,4 @@ async function ensureEnvironment(opts) {
 }
 
 module.exports = { ensureEnvironment, detectDevice, run, download, pythonExe,
-                   repairMovedVenv }
+                   repairMovedVenv, ensureCorePackages }

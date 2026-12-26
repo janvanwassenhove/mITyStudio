@@ -114,3 +114,9 @@ def test_claude_code_uses_its_own_command(client, home, monkeypatch):
         "mitystudio": {"type": "stdio", **ai_connect.entry()}}}),
         encoding="utf-8")
     assert _state(client)["claude_code"]["connected"]
+
+
+def test_desktop_audio_tools_are_passed_on(home, monkeypatch):
+    from app.services import ai_connect
+    monkeypatch.setenv("MITY_FFMPEG_PATH", "C:\\x\\ffmpeg.exe")
+    assert ai_connect.entry()["env"]["MITY_FFMPEG_PATH"] == "C:\\x\\ffmpeg.exe"

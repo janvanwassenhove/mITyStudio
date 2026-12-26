@@ -30,9 +30,15 @@ class ConnectError(Exception):
 
 def entry() -> dict:
     """How an AI app starts our MCP server on this machine."""
+    env = {"PYTHONPATH": str(Path(__file__).resolve().parents[2]),
+           "MITY_ROOT": str(get_config().root)}
+    # the desktop app brings its own audio tools; without these an export
+    # started by the AI app would sound different or lack MP3
+    for name in ("MITY_FFMPEG_PATH", "MITY_FLUIDSYNTH_PATH"):
+        if os.environ.get(name):
+            env[name] = os.environ[name]
     return {"command": sys.executable, "args": ["-m", "app.mcp_server"],
-            "env": {"PYTHONPATH": str(Path(__file__).resolve().parents[2]),
-                    "MITY_ROOT": str(get_config().root)}}
+            "env": env}
 
 
 def toml_block() -> str:

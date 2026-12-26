@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 # The About box surfaces this alongside the desktop app version + live engine
 # versions, so "did my reinstall/update actually take?" is answerable at a
 # glance (stale build → these numbers don't move).
-BACKEND_BUILD = "2026.07.12"
+BACKEND_BUILD = "2026.12.26"
 
 
 def create_app() -> FastAPI:
