@@ -10,6 +10,8 @@ touch files/audio directly.
 | Provider | Models | Key | Notes |
 |---|---|---|---|
 | `mock` | — | none | deterministic keyword planner; default, always works |
+| `chatgpt` | the models of your ChatGPT plan | none, sign in | your own ChatGPT plan, see below |
+| `claude_code` | `sonnet`, `opus`, `haiku` | none | private use only, off by default, see below |
 | `anthropic` | Claude (e.g. `claude-sonnet-5`) | Settings or `ANTHROPIC_API_KEY` | official `anthropic` SDK |
 | `openai` | GPT (e.g. `gpt-5.2`) | Settings or `OPENAI_API_KEY` | official `openai` SDK |
 | `custom` | anything | Settings or `MITY_LLM_API_KEY`; optional for local servers | **any OpenAI-compatible endpoint** via base URL |
@@ -29,6 +31,25 @@ Set provider to *Custom*, then:
 
 The custom provider sends `response_format: json_object` when the server
 supports it and falls back gracefully when it doesn't.
+
+## Your own subscription in the built-in chat
+
+**ChatGPT.** Choose *ChatGPT* and press *Continue with ChatGPT*. You sign in on
+OpenAI's page; requests then count toward your plan. The login is kept in your
+user profile (`%LOCALAPPDATA%\mITyStudio\chatgpt-login.json` on Windows,
+`~/.config/mitystudio/` elsewhere), readable by your own account but not
+encrypted. This uses OpenAI's
+[Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)
+preview, which is meant for open-source and locally run apps. A paid or hosted
+version needs OpenAI's approval.
+
+**Claude Code.** Runs your own installed Claude Code without tools or API keys.
+Anthropic [does not allow](https://code.claude.com/docs/en/legal-and-compliance)
+apps to offer Claude plan usage to others without approval, so this is only
+for the owner of the computer and must stay off in releases. To turn it on for
+yourself, add `"claude_code_personal": true` to `local_settings.json`.
+
+Reading a photo of a score still needs an API key.
 
 ## Key storage & environment variables
 

@@ -8,7 +8,8 @@ from tests.test_sample_analysis import write_tone
 def test_llm_settings_roundtrip(client):
     s = client.get("/api/settings/llm").json()
     assert s["provider"] == "mock"
-    assert set(s["providers"]) == {"mock", "anthropic", "openai", "custom"}
+    assert set(s["providers"]) == {
+        "mock", "chatgpt", "anthropic", "openai", "custom"}
     assert set(s["api_keys_set"]) == {"anthropic", "openai", "custom"}
 
     r = client.put("/api/settings/llm", json={

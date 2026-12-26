@@ -10,6 +10,9 @@ Providers:
 - custom     any OpenAI-compatible endpoint via base_url — OpenRouter, Groq,
              Mistral, DeepSeek, Ollama, LM Studio… (key optional for local
              servers; env fallback MITY_LLM_API_KEY)
+- chatgpt    the user's ChatGPT plan, after Sign in with ChatGPT (no key)
+- claude_code  the user's own Claude Code; private use, off by default (see
+             subscription.py)
 """
 from __future__ import annotations
 
@@ -21,7 +24,8 @@ from pydantic import BaseModel, Field
 from ...config import get_config
 from ...db import get_db
 
-PROVIDERS = ("mock", "anthropic", "openai", "custom")
+KEY_PROVIDERS = ("anthropic", "openai", "custom")
+PROVIDERS = ("mock", "chatgpt", *KEY_PROVIDERS)
 
 _ENV_KEYS = {
     "anthropic": ("ANTHROPIC_API_KEY", "CLAUDE_API_KEY"),
@@ -49,6 +53,8 @@ _DEFAULT_MODELS = {
     "anthropic": "claude-sonnet-5",
     "openai": "gpt-5.2",
     "custom": "",
+    "chatgpt": "",               # chosen from the account's own list
+    "claude_code": "sonnet",
 }
 
 
@@ -95,6 +101,14 @@ def _local_secrets() -> dict:
 def _save_secrets(secrets: dict) -> None:
     get_config().local_settings_path.write_text(
         json.dumps(secrets, indent=2), encoding="utf-8")
+
+
+def claude_code_enabled() -> bool:
+    return _local_secrets().get("claude_code_personal") is True
+
+
+def available_providers() -> tuple[str, ...]:
+    return (*PROVIDERS, "claude_code") if claude_code_enabled() else PROVIDERS
 
 
 def store_api_key(provider: str, key: str) -> None:
@@ -152,16 +166,16 @@ def get_api_key(provider: str, base_url: str = "") -> str | None:
 
 def api_keys_set(base_url: str = "") -> dict[str, bool]:
     return {p: key_source(p, base_url) is not None
-            for p in PROVIDERS if p != "mock"}
+            for p in KEY_PROVIDERS}
 
 
 def api_key_sources(base_url: str = "") -> dict[str, str | None]:
-    return {p: key_source(p, base_url) for p in PROVIDERS if p != "mock"}
+    return {p: key_source(p, base_url) for p in KEY_PROVIDERS}
 
 
 def api_key_is_set(provider: str | None = None) -> bool:
     if provider is None:
         provider = load_settings().provider
-    if provider == "mock":
+    if provider not in KEY_PROVIDERS:
         return True
     return key_source(provider, load_settings().base_url) is not None

@@ -21,8 +21,13 @@ class LlmProviderError(Exception):
 
 
 def classify_llm_error(message: str) -> str:
-    """'rate_limit' | 'quota' | 'auth' | 'error' — the UI explains each."""
+    """'plan_limit' | 'login' | 'rate_limit' | 'quota' | 'auth' | 'error' —
+    the UI explains each."""
     m = message.lower()
+    if "plan limit" in m or "usage limit" in m or "hit your" in m:
+        return "plan_limit"
+    if "sign in" in m or "session ended" in m:
+        return "login"
     if "429" in m or "rate limit" in m or "rate_limit" in m:
         return "rate_limit"
     if "quota" in m or "insufficient" in m or "billing" in m or "credit" in m:
@@ -276,4 +281,8 @@ def get_provider(settings: LlmSettings) -> LlmProvider:
         return OpenAIProvider(settings, "openai")
     if settings.provider == "custom":
         return OpenAIProvider(settings, "custom")
+    if settings.provider in ("chatgpt", "claude_code"):
+        from .subscription import ChatGptPlanProvider, ClaudeCodeProvider
+        return (ChatGptPlanProvider if settings.provider == "chatgpt"
+                else ClaudeCodeProvider)(settings)
     return MockLlmProvider()

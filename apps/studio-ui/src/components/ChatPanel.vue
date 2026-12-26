@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import { useI18n } from 'vue-i18n'
 import { Mic } from 'lucide-vue-next'
 import { api } from '../api/client'
+import ChatGptLogin from './ChatGptLogin.vue'
 import type { ChatResponse } from '../api/types'
 import { currentLocale } from '../i18n'
 import { useStudioStore } from '../stores/studio'
@@ -42,6 +43,14 @@ async function onProviderChange() {
   llm.value.model = ''
   await loadModels()
   await saveLlm()
+}
+async function onChatGptChange() {
+  await loadModels()
+  if (models.value.length) await saveLlm()
+}
+const PROVIDER_LABELS: Record<string, string> = {
+  chatgpt: 'ChatGPT', claude_code: 'Claude Code', anthropic: 'Claude API',
+  openai: 'OpenAI API',
 }
 onMounted(loadLlm)
 
@@ -231,13 +240,14 @@ async function send() {
   <div class="chat">
     <div v-if="llm" class="llm-bar">
       <select v-model="llm.provider" class="llm-sel" :title="t('settings.provider')" @change="onProviderChange">
-        <option v-for="p in llm.providers" :key="p" :value="p">{{ p }}</option>
+        <option v-for="p in llm.providers" :key="p" :value="p">{{ PROVIDER_LABELS[p] ?? p }}</option>
       </select>
       <select v-if="models.length" v-model="llm.model" class="llm-sel model" :title="t('settings.model')" @change="saveLlm">
         <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
       </select>
       <span v-else-if="llm.provider !== 'mock'" class="dim tiny">{{ llm.model }}</span>
     </div>
+    <ChatGptLogin v-if="llm?.provider === 'chatgpt'" compact class="gpt-bar" @change="onChatGptChange" />
     <div ref="scrollEl" class="messages">
       <div v-if="!messages.length" class="hint-block">
         <div class="dim hint">{{ t('chat.tryOne') }}</div>
@@ -304,6 +314,7 @@ async function send() {
 .err-text { color: var(--err); }
 .err-bubble { border: 1px solid var(--err); }
 .err-hint { font-size: 11px; color: var(--warn); margin-top: 3px; }
+.gpt-bar { padding: 6px 10px; flex: none; }
 .usage { font-size: 10px; margin-top: 2px; }
 .session-usage { font-size: 10px; padding: 2px 10px; text-align: right; flex: none; }
 .input-row { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--border); flex: none; }

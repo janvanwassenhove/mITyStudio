@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, ApiError } from '../api/client'
+import ChatGptLogin from '../components/ChatGptLogin.vue'
 
 const { t } = useI18n()
 
@@ -19,8 +20,10 @@ interface LlmSettings {
 
 const PROVIDER_INFO: Record<string, { label: string; modelHint: string; urlHint?: string; keyEnv?: string }> = {
   mock: { label: 'Mock (no API key needed)', modelHint: 'keyword planner — no model' },
-  anthropic: { label: 'Anthropic (Claude)', modelHint: 'e.g. claude-sonnet-5', keyEnv: 'ANTHROPIC_API_KEY' },
-  openai: { label: 'OpenAI (GPT)', modelHint: 'e.g. gpt-5.2', keyEnv: 'OPENAI_API_KEY' },
+  chatgpt: { label: 'ChatGPT (your own plan)', modelHint: '' },
+  claude_code: { label: 'Claude Code (your own plan, private)', modelHint: '' },
+  anthropic: { label: 'Anthropic API (Claude)', modelHint: 'e.g. claude-sonnet-5', keyEnv: 'ANTHROPIC_API_KEY' },
+  openai: { label: 'OpenAI API (GPT)', modelHint: 'e.g. gpt-5.2', keyEnv: 'OPENAI_API_KEY' },
   custom: {
     label: 'Custom — any OpenAI-compatible API',
     modelHint: 'model id as your provider names it',
@@ -59,7 +62,10 @@ async function loadModels() {
 }
 
 const info = computed(() => PROVIDER_INFO[settings.value?.provider ?? 'mock'] ?? PROVIDER_INFO.mock)
-const needsKey = computed(() => settings.value != null && settings.value.provider !== 'mock')
+const needsKey = computed(() => settings.value != null &&
+  ['anthropic', 'openai', 'custom'].includes(settings.value.provider))
+const usesPlan = computed(() =>
+  ['chatgpt', 'claude_code'].includes(settings.value?.provider ?? ''))
 const needsUrl = computed(() => settings.value?.provider === 'custom')
 const keySet = computed(() =>
   settings.value?.api_keys_set?.[settings.value.provider] ?? false)
@@ -95,6 +101,12 @@ async function save() {
   } finally {
     saving.value = false
   }
+}
+
+/** After signing in, the plan's own models are known: pick one and save. */
+async function onChatGptChange() {
+  await loadModels()
+  if (settings.value?.provider === 'chatgpt' && models.value.length) await save()
 }
 
 async function testConnection() {
@@ -172,11 +184,13 @@ onMounted(async () => {
           </option>
         </select>
       </label>
+      <ChatGptLogin v-if="settings.provider === 'chatgpt'" @change="onChatGptChange" />
+      <p v-if="settings.provider === 'claude_code'" class="dim small">{{ t('settings.claudeCodeInfo') }}</p>
       <label v-if="needsUrl">{{ t('settings.baseUrl') }}
         <input v-model="settings.base_url" :placeholder="info.urlHint" @change="loadModels" />
         <span class="dim tiny">{{ info.urlHint }}</span>
       </label>
-      <label v-if="settings.provider !== 'mock'">
+      <label v-if="usesPlan ? models.length : settings.provider !== 'mock'">
         {{ t('settings.model') }}
         <span class="dim tiny">
           <template v-if="loadingModels">{{ t('settings.loadingModels') }}</template>
@@ -188,7 +202,7 @@ onMounted(async () => {
             <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
           </select>
           <input v-else v-model="settings.model" :placeholder="info.modelHint" style="flex: 1" />
-          <button v-if="models.length" class="tiny-toggle" type="button"
+          <button v-if="models.length && !usesPlan" class="tiny-toggle" type="button"
                   @click="customModel = !customModel">
             {{ customModel ? t('settings.pickFromList') : t('settings.typeManually') }}
           </button>
@@ -204,7 +218,7 @@ onMounted(async () => {
         <input v-model="apiKey" type="password"
                :placeholder="keySet ? t('settings.keyReplacePh') : settings.provider === 'custom' ? t('settings.keyOptionalPh') : t('settings.keyPastePh')" />
       </label>
-      <div class="row2">
+      <div v-if="!usesPlan" class="row2">
         <label>{{ t('settings.temperature') }}
           <input v-model.number="settings.temperature" type="number" min="0" max="1" step="0.1" style="width: 90px" />
         </label>

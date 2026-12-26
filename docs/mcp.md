@@ -51,7 +51,5 @@ There is no tool to delete a project, change settings or read API keys.
 ## Provider rules
 
 Checked December 2026; these change often. Each user connects their own AI
-app under their own login. Do not copy subscription login tokens into
-mITyStudio, and do not run a vendor's command-line tool as a hidden model
-backend for other users: use an API key for that
-([llm-providers.md](llm-providers.md)).
+app under their own login. To chat inside mITyStudio itself with a
+subscription, see [llm-providers.md](llm-providers.md).

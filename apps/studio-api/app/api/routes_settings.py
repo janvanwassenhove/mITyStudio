@@ -6,7 +6,8 @@ from pydantic import BaseModel, Field
 from ..services import ai_connect
 from ..services.llm import settings as llm_settings
 from ..services.llm.provider import get_provider
-from ..services.llm.settings import PROVIDERS, LlmSettings
+from ..services.llm import chatgpt_login
+from ..services.llm.settings import KEY_PROVIDERS, LlmSettings
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -31,6 +32,26 @@ def put_ai_app(app_id: str, update: AiAppUpdate) -> list[dict]:
     return ai_connect.status()
 
 
+@router.get("/chatgpt")
+def get_chatgpt() -> dict:
+    """Sign-in state only; tokens never leave the backend."""
+    return chatgpt_login.status()
+
+
+class ChatGptLogin(BaseModel):
+    new_account: bool = False
+
+
+@router.post("/chatgpt/login")
+def post_chatgpt_login(req: ChatGptLogin) -> dict:
+    return chatgpt_login.start_login(req.new_account)
+
+
+@router.post("/chatgpt/logout")
+def post_chatgpt_logout() -> dict:
+    return chatgpt_login.sign_out()
+
+
 class LlmSettingsUpdate(BaseModel):
     provider: str = "mock"
     model: str = ""
@@ -43,7 +64,7 @@ class LlmSettingsUpdate(BaseModel):
 def _public(s: LlmSettings) -> dict:
     return {"provider": s.provider, "model": s.model, "base_url": s.base_url,
             "temperature": s.temperature, "max_tokens": s.max_tokens,
-            "providers": list(PROVIDERS),
+            "providers": list(llm_settings.available_providers()),
             "api_keys_set": llm_settings.api_keys_set(s.base_url),
             "api_key_sources": llm_settings.api_key_sources(s.base_url),
             "api_key_set": llm_settings.api_key_is_set(s.provider)}
@@ -56,16 +77,17 @@ def get_llm_settings() -> dict:
 
 @router.put("/llm")
 def put_llm_settings(update: LlmSettingsUpdate) -> dict:
-    if update.provider not in PROVIDERS:
+    known = llm_settings.available_providers()
+    if update.provider not in known:
         raise HTTPException(422, f"unknown provider {update.provider!r} "
-                                 f"(available: {', '.join(PROVIDERS)})")
+                                 f"(available: {', '.join(known)})")
     model = update.model.strip() or llm_settings.default_model(update.provider)
     s = LlmSettings(provider=update.provider, model=model,
                     base_url=update.base_url.strip(),
                     temperature=update.temperature,
                     max_tokens=update.max_tokens)
     llm_settings.save_settings(s)
-    if update.api_key is not None and update.provider != "mock":
+    if update.api_key is not None and update.provider in KEY_PROVIDERS:
         llm_settings.store_api_key(update.provider, update.api_key.strip())
     return _public(s)
 
@@ -89,8 +111,18 @@ _FALLBACK_MODELS = {
 def list_models(provider: str, base_url: str = "") -> dict:
     """Models for a provider: fetched live from the provider's models API
     when a key is available, curated fallback otherwise."""
-    if provider not in PROVIDERS:
+    if provider not in llm_settings.available_providers():
         raise HTTPException(422, f"unknown provider {provider!r}")
+    if provider in ("chatgpt", "claude_code"):
+        from ..services.llm import subscription
+        if provider == "claude_code":
+            return {"models": subscription.CLAUDE_MODELS, "source": "static"}
+        if not chatgpt_login.status()["signed_in"]:
+            return {"models": [], "source": "fallback"}
+        try:
+            return {"models": subscription.chatgpt_models(), "source": "live"}
+        except Exception as e:  # noqa: BLE001 — shown as an empty list
+            return {"models": [], "source": "fallback", "error": str(e)[:200]}
     if provider == "mock":
         return {"models": ["mock"], "source": "static"}
 
