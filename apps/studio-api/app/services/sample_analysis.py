@@ -34,6 +34,31 @@ _SOUND_TYPE_KEYWORDS = {
 }
 
 
+_F0_FRAME = 2048
+_F0_HOP = 512
+
+
+def frame_f0(audio: np.ndarray, rate: int,
+             lo_hz: float = 60, hi_hz: float = 600) -> np.ndarray:
+    """Per-frame fundamental frequency via autocorrelation (0 = unvoiced)."""
+    mono = audio if audio.ndim == 1 else audio.mean(axis=1)
+    n_frames = max((len(mono) - _F0_FRAME) // _F0_HOP + 1, 0)
+    f0 = np.zeros(n_frames)
+    lo, hi = int(rate / hi_hz), int(rate / lo_hz)
+    for k in range(n_frames):
+        seg = mono[k * _F0_HOP:k * _F0_HOP + _F0_FRAME]
+        if np.abs(seg).max() < 0.02:
+            continue
+        seg = seg - seg.mean()
+        ac = np.correlate(seg, seg, mode="full")[_F0_FRAME - 1:]
+        if hi >= len(ac):
+            continue
+        lag = lo + int(np.argmax(ac[lo:hi]))
+        if ac[lag] > 0.30 * ac[0]:
+            f0[k] = rate / lag
+    return f0
+
+
 def _bpm_from_filename(name: str) -> float | None:
     m = _BPM_RE.search(name)
     if m:
@@ -175,7 +200,6 @@ def analyse_asset(asset: Asset) -> dict:
 
     # content classification for the AI planner: vocals vs instrumental,
     # acapella, energy — pitched-voice ratio in the singing band + onsets
-    from .singing_metrics import frame_f0
     f0 = frame_f0(mono, rate, lo_hz=85, hi_hz=500)
     voiced = float(np.mean(f0 > 0)) if len(f0) else 0.0
     fname = asset.filename.lower()

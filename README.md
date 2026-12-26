@@ -19,8 +19,8 @@ Most AI music tools are cloud black boxes: your voice, your lyrics and your
 money go in, an MP3 comes out. mITyStudio is the opposite:
 
 - **Local-first.** Your recordings, voice models, projects and API keys never
-  leave your machine. Rendering (FluidSynth), voice cloning (XTTS + RVC) and
-  mixing all run locally — GPU-accelerated when you have one.
+  leave your machine. Rendering (FluidSynth), singing and mixing
+  all run locally — GPU-accelerated when you have one.
 - **A real studio, not a slot machine.** Every generated song lands as an
   editable multitrack project: piano rolls, beat grids, Smart Drums,
   draggable/resizable clips, per-track effects, a mixer, karaoke-synced
@@ -58,8 +58,8 @@ Grab the latest `mITyStudio-Setup-*.exe` from
 **updates in place** — your workspace (projects, soundfonts, samples,
 voices) is stored outside the install directory and is always preserved.
 On first run you pick (or keep) a workspace folder; the app bootstraps its
-own Python runtime and downloads FluidSynth/ffmpeg for you. Voice-cloning
-extras install on demand.
+own Python runtime and downloads FluidSynth/ffmpeg for you. The singing voice
+installs on demand from the Voices screen.
 
 ### From source
 ```powershell
@@ -71,8 +71,8 @@ cd mITyStudio
 ```
 Requirements: Python 3.12, Node 20+. Recommended on PATH: **FluidSynth**
 (instrument rendering) and **ffmpeg** (MP3 export, wide audio decoding).
-Voice cloning additionally wants an NVIDIA GPU (works on CPU, slower) and
-installs `apps/studio-api/requirements-voice.txt`.
+Singing needs an NVIDIA graphics card with 8 GB and about 25 GB of disk space;
+install it from the Voices screen. Everything else works without.
 
 ## Five-minute tour
 
@@ -82,19 +82,16 @@ installs `apps/studio-api/requirements-voice.txt`.
 2. **Make a song**: type in the chat — *"create a synthwave track at 105
    BPM in A minor with a dreamy pad, punchy drums and a sung chorus about
    neon rain"*. Press **▶** — stems render automatically.
-3. **Create your AI voice**: Voices → **Guided setup**. Read the consent
-   line aloud, do the range test, record the coached takes (aim for the
-   10-minute meter), hit **Start training**. Training runs in the
-   background; singing works immediately via zero-shot cloning and upgrades
-   itself when the trained model is ready.
+3. **Make your voice**: Voices → **Make a new voice**. Confirm consent, read
+   one text aloud (about 20 seconds), done. There is nothing to train. No
+   recording at hand? Pick a demo voice: those belong to nobody.
 4. **Edit like a DAW**: double-click clips (or empty lane space) to open
    the editor — beat grid for drums, piano roll for melodies, play surfaces
    for jamming. Drag clip edges to resize, use ✂ to split at the playhead,
    set fades, click the BPM to retime the whole song.
 5. **Sing it yourself**: open Lyrics → Karaoke, hit 🎙 in the transport and
-   sing along — your take is placed on the vocal track and (if the track has
-   a trained voice) automatically converted to that voice. This is the
-   highest-fidelity vocal path in the studio.
+   sing along — your take is placed on the vocal track and, when you chose a
+   voice for that track, sung back in that voice with your own phrasing.
 6. **Export**: Export tab → **Export combined song** (WAV/MP3) or the full
    project package.
 
@@ -110,14 +107,13 @@ Details: [docs/llm-providers.md](docs/llm-providers.md).
 
 ## How the singing works (and how good it gets)
 
-The vocal chain is *source singing → timbre conversion*: XTTS-v2 clones and
-speaks your lyrics, a WORLD-vocoder stage sings them onto the melody
-(sustain-looped vowels, breaths, vibrato, four delivery styles — sing / soft
-/ powerful / rap), and a per-voice RVC model trained on your recordings
-applies the final timbre. Backing vocals harmonize a diatonic third above
-the lead. For the most natural result, sing a take yourself and let RVC
-convert it. The full quality roadmap, objective validation harness and
-listening protocol live in
+A singing model sings your words on your notes, in Dutch, English, French or
+German; a second model gives it the voice you chose, from about twelve seconds
+of that person reading. Every phrase is sung more than once and a listener
+model picks the take whose words and pitch are right. Only phrases that
+changed are sung again, and a repeated chorus is sung once. It all runs on your
+own computer. Expect a minute or two to start and half a minute to a minute per
+phrase on an 8 GB card. Details and measurements:
 [docs/singing-quality.md](docs/singing-quality.md).
 
 ## Documentation
@@ -131,7 +127,7 @@ listening protocol live in
 | [docs/assets.md](docs/assets.md) | asset registry, scanning rules |
 | [docs/song-model.md](docs/song-model.md) | SongProject + PlaybackManifest |
 | [docs/rendering.md](docs/rendering.md) | MIDI/stem/effects pipeline |
-| [docs/singing-quality.md](docs/singing-quality.md) | vocal quality roadmap + validation |
+| [docs/singing-quality.md](docs/singing-quality.md) | how the singing voice works, what was measured |
 | [docs/mcp.md](docs/mcp.md) | Use your Claude, ChatGPT or Google AI subscription instead of an API key |
 | [docs/llm-providers.md](docs/llm-providers.md) | Claude/GPT/custom providers, key storage |
 | [docs/voice-model.md](docs/voice-model.md) | voice safety, consent, engine contract |
@@ -145,17 +141,17 @@ operations (`create_song`, `add_track`, `generate_drums`,
 `rewrite_lyrics`, …) that are validated against the SQLite asset registry
 before touching the project JSON. Renderers turn state into audio: mido →
 FluidSynth for instruments, numpy DSP for samples/effects/mixdown,
-XTTS + WORLD + RVC for vocals — all cached by content fingerprints so only
+ACE-Step + SoulX-Singer for vocals — all cached by content fingerprints so only
 what changed re-renders. The Electron shell bundles a Python runtime and
 bootstraps ML dependencies per machine.
 
 ## License & credits
 
 Source © Jan Vanwassenhove. Built on excellent open source:
-[FluidSynth](https://www.fluidsynth.org/), [Coqui XTTS-v2](https://github.com/coqui-ai/TTS)
-(**Coqui Public Model License — non-commercial**; this constrains commercial
-use of the built-in voice cloning), [Applio/RVC](https://github.com/IAHispano/Applio),
-[pyworld](https://github.com/JeremyCCHsu/Python-Wrapper-for-World-Vocoder),
+[FluidSynth](https://www.fluidsynth.org/),
+[ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) (MIT) with LAION's
+MIDI singing model (Apache-2.0), [SoulX-Singer](https://github.com/Soul-AILab/SoulX-Singer)
+(Apache-2.0), [Whisper](https://github.com/openai/whisper) (MIT),
 FastAPI, Vue, Lucide. SoundFonts, samples and voice recordings are **not**
 distributed — you add your own after installation (per-folder READMEs tell
 you where to find free content). Voice cloning requires the recorded,

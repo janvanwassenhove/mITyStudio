@@ -60,5 +60,7 @@ class SynthRenderer(InstrumentRenderer):
             out /= peak
         out_path.parent.mkdir(parents=True, exist_ok=True)
         write_wav(out_path, out, SAMPLE_RATE)
-        return [f"rendered with built-in synth patch {patch.label!r} "
-                f"({notes} notes)"]
+        # the normal way to play, so nothing to warn about
+        log.info("%s: built-in synth patch %r (%d notes)",
+                 track.name, patch.label, notes)
+        return []

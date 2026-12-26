@@ -61,7 +61,9 @@ field allows future re-analysis.
 gain, pan, simple feedback delay, Schroeder-style reverb, tanh distortion.
 EQ and compressor are documented placeholders (identity + warning) in v1.
 
-### AD-08: Voice — mock engine only, consent-gated profiles
+### AD-08: Voice — consent-gated profiles, one singing engine
+Replaced in December 2026: there is one neural singing engine (see
+[singing-quality.md](singing-quality.md)) and no synthetic fallback. Originally:
 `SingingVoiceEngine` interface with `MockSingingVoiceEngine` that synthesizes
 a simple sine/formant tone per melody note (not silence — audible in mixes) and
 emits exact lyric timing metadata. Voice profiles require an explicit consent

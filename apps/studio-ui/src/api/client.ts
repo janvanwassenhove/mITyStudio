@@ -52,7 +52,7 @@ export const api = {
 export interface HealthResponse {
   status: string
   root: string
-  capabilities: { fluidsynth: boolean; ffmpeg: boolean; voice_clone?: boolean }
+  capabilities: { fluidsynth: boolean; ffmpeg: boolean; singing?: boolean }
 }
 
 export const getHealth = () => api.get<HealthResponse>('/health')
@@ -62,13 +62,7 @@ export interface VersionResponse {
   backend_build: string
   python: string
   engines: { instrument: string; vocal: string }
-  capabilities: { fluidsynth: boolean; ffmpeg: boolean; voice_clone?: boolean }
-  singing_engine: {
-    svs_runtime: boolean
-    vocoder_installed: boolean
-    voicebanks: string[]
-    voicebank_problems: Record<string, string>
-  }
+  capabilities: { fluidsynth: boolean; ffmpeg: boolean; singing?: boolean }
 }
 
 export const getVersion = () => api.get<VersionResponse>('/version')

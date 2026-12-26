@@ -798,6 +798,8 @@ def op_create_vocal_track(project: SongProject, p: dict) -> str:
         if profile is None:
             raise OperationError(f"voice profile {p['voice_profile_id']} does not exist")
         track.voice_profile_id = profile.id
+    elif p.get("demo_voice") in ("female", "male"):
+        track.demo_voice = p["demo_voice"]
     project.tracks.append(track)
     return f"created vocal track {name!r}"
 
@@ -807,12 +809,18 @@ def op_assign_voice_profile(project: SongProject, p: dict) -> str:
     t = _find_track(project, p.get("track", ""))
     if t.track_type not in ("lead_vocal", "backing_vocal"):
         raise OperationError(f"track {t.name!r} is not a vocal track")
+    demo = p.get("demo_voice")
+    if demo:
+        if demo not in ("female", "male"):
+            raise OperationError("demo_voice must be female or male")
+        t.voice_profile_id, t.demo_voice = None, demo
+        return f"track {t.name!r} is sung by the {demo} demo voice"
     profile = voice_profiles.get_profile(p.get("voice_profile_id", ""))
     if profile is None:
         raise OperationError("voice profile does not exist")
     if not profile.consent_confirmed:
         raise OperationError("voice profile has no confirmed consent")
-    t.voice_profile_id = profile.id
+    t.voice_profile_id, t.demo_voice = profile.id, ""
     return f"assigned voice profile {profile.name!r} to track {t.name!r}"
 
 

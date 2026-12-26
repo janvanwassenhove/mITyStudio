@@ -29,7 +29,7 @@ needs_renderer = pytest.mark.skipif(
 
 
 @needs_renderer
-def test_full_workflow(client, workspace):
+def test_full_workflow(client, workspace, fake_singer):
     # 1. assets: soundfont + sample
     shutil.copy2(_sf2(), workspace.soundfonts_dir / "test.sf2")
     write_tone(workspace.samples_dir / "riser - 120 BPM.wav", seconds=1.5,

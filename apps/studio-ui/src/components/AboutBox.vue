@@ -45,23 +45,9 @@ function ok(v: boolean) { return v ? '✓' : '✗' }
             {{ ok(info.capabilities.fluidsynth) }} {{ t('about.fluidsynth') }}</li>
           <li :class="{ no: !info.capabilities.ffmpeg }">
             {{ ok(info.capabilities.ffmpeg) }} {{ t('about.ffmpeg') }}</li>
-          <li :class="{ no: !info.capabilities.voice_clone }">
-            {{ ok(!!info.capabilities.voice_clone) }} {{ t('about.voiceClone') }}</li>
-          <li :class="{ no: !info.singing_engine.svs_runtime }">
-            {{ ok(info.singing_engine.svs_runtime) }} {{ t('about.svsRuntime') }}</li>
-          <li :class="{ no: !info.singing_engine.vocoder_installed }">
-            {{ ok(info.singing_engine.vocoder_installed) }} {{ t('about.vocoder') }}</li>
-          <li :class="{ no: !info.singing_engine.voicebanks.length }">
-            {{ ok(!!info.singing_engine.voicebanks.length) }}
-            {{ t('about.voicebanks') }}:
-            <span v-if="info.singing_engine.voicebanks.length">
-              {{ info.singing_engine.voicebanks.join(', ') }}</span>
-            <span v-else class="dim">{{ t('about.none') }}</span>
-          </li>
+          <li :class="{ no: !info.capabilities.singing }">
+            {{ ok(!!info.capabilities.singing) }} {{ t('about.singing') }}</li>
         </ul>
-        <div v-for="(reason, dir) in info.singing_engine.voicebank_problems" :key="dir"
-             class="prob">⚠ {{ dir }}: {{ reason }}</div>
-
         <p class="dim small tip">{{ t('about.tip') }}</p>
       </template>
       <div v-else class="dim">…</div>
@@ -77,7 +63,6 @@ h4 { margin: 14px 0 6px; font-size: var(--font-sm); }
 .caps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .caps li { font-size: var(--font-sm); color: var(--ok); }
 .caps li.no { color: var(--text-dim); }
-.prob { color: var(--warn); font-size: var(--font-xs); margin-top: 4px; }
 .tip { margin-top: 14px; }
 .err { color: var(--err); font-size: var(--font-sm); }
 </style>

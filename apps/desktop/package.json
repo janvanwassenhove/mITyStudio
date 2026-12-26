@@ -1,7 +1,7 @@
 {
   "name": "mitystudio-desktop",
   "productName": "mITyStudio",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Local-first AI music studio",
   "author": "Jan Vanwassenhove",
   "repository": {
@@ -50,8 +50,8 @@
         "to": "backend/requirements-core.txt"
       },
       {
-        "from": "../studio-api/requirements-voice.txt",
-        "to": "backend/requirements-voice.txt"
+        "from": "../studio-api/requirements-singer.txt",
+        "to": "backend/requirements-singer.txt"
       },
       {
         "from": "runtime",

@@ -38,7 +38,7 @@ def _asset_context(message: str, project: SongProject) -> dict:
     project (keyword + bpm/key scoring), plus a library summary so the model
     knows the full inventory's shape beyond the retrieved slice."""
     from . import asset_retrieval, voice_profiles
-    from .rvc_convert import rvc_model_ready
+    from . import singer
 
     def brief(assets, limit=40):
         return [{"id": a.id, "filename": a.filename} for a in assets[:limit]]
@@ -49,9 +49,11 @@ def _asset_context(message: str, project: SongProject) -> dict:
         "samples": asset_retrieval.retrieve_samples(message, project),
         "scores": brief(asset_repo.list_assets("score", include_missing=False)),
         "voice_profiles": [
-            {"id": p.id, "name": p.name,
-             "high_fidelity_model_trained": rvc_model_ready(p)}
+            {"id": p.id, "name": p.name}
             for p in voice_profiles.list_profiles() if p.consent_confirmed],
+        "singing": {"installed": singer.available(),
+                    "languages": list(singer.LANGUAGES),
+                    "demo_voices": list(singer.DEMO_VOICES)},
     }
 
 
@@ -101,9 +103,17 @@ COMPOSE LIKE A PRODUCER (use the asset data):
   kick/snare/fx). Never place a mismatched-bpm loop. sample_asset_id MUST be
   copied EXACTLY from the samples list — if no listed sample fits, simply
   OMIT select_sample (use generate_* instead); never invent or alter an id.
-- VOICE: give vocal tracks a voice profile (assign_voice_profile). Prefer
-  profiles with high_fidelity_model_trained=true. Use vocal_style "rap" when
-  the user wants rap/hip-hop flow."""
+- VOICE: a real singing voice sings the notes and words exactly as written.
+  Choose who sings with assign_voice_profile: a profile the user names, or a
+  demo_voice (female|male) when they have none or want another singer. Use one
+  voice for the lead; a second voice suits a duet or backing vocals.
+  It sings Dutch, English, French and German; keep one language per song.
+  Write lines a person can sing in one breath: 5-12 syllables, everyday words,
+  no digits or abbreviations (write "twintig", not "20"). Leave a rest between
+  lines. Repeat a chorus word for word: it is then sung once and reused.
+  vocal_style: sing, soft, powerful or rap. If "singing" says installed=false,
+  still write lyrics and melody, and tell the user that the singing voice is
+  installed from the Voices screen."""
 
 
 def build_system_prompt(project: SongProject, language: str = "en",

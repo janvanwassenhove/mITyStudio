@@ -6,11 +6,13 @@ import { api } from '../api/client'
 import type { Effect, Track, VoiceProfile } from '../api/types'
 import { useStudioStore } from '../stores/studio'
 import { confirmAction } from '../composables/confirm'
+import { useSinger } from '../composables/singer'
 import SamplePicker from './SamplePicker.vue'
 import InstrumentPicker from './InstrumentPicker.vue'
 
 const { t, te } = useI18n()
 const studio = useStudioStore()
+const { status: singer } = useSinger()
 
 const track = computed(() =>
   studio.project?.tracks.find((t) => t.id === studio.selectedTrackId) ?? null)
@@ -25,56 +27,24 @@ const isInstrument = computed(() => track.value != null &&
 async function loadLibraries() {
   void api.get<Spec>('/settings/effect-params').then((x) => { spec.value = x })
   profiles.value = await api.get<VoiceProfile[]>('/voice/profiles')
-  try {
-    const s = await api.get<{ banks: { name: string; dir: string; languages?: string[] }[] }>('/voice/svs/status')
-    svsBanks.value = s.banks
-  } catch { /* SVS unavailable on this backend */ }
   librariesLoaded.value = true
 }
 
-// combined singing-voice selector: profiles (RVC to your voice) + voicebanks
-// (the bank's own voice). Encoded as 'profile:<id>' / 'bank:<dir>'.
-const svsBanks = ref<{ name: string; dir: string; languages?: string[] }[]>([])
-
-// A voicebank can only sing the languages its phoneme dictionary covers, so
-// show them — and warn when the song's lyrics are in another one, because
-// that silently degrades to sounds-without-words.
-const songLang = computed(() => studio.project?.lyrics?.language || '')
-function bankLangs(b: { languages?: string[] }): string {
-  const l = b.languages ?? []
-  return l.length ? l.slice(0, 6).join(' ') + (l.length > 6 ? '…' : '') : ''
-}
-function bankFitsSong(b: { languages?: string[] }): boolean {
-  const l = b.languages ?? []
-  return !songLang.value || !l.length || l.includes(songLang.value)
-}
+// who sings: one of the user's voices, a demo voice, or whatever is there
 const voiceValue = computed(() => {
   const t = track.value
   if (!t) return ''
   if (t.voice_profile_id) return 'profile:' + t.voice_profile_id
-  if (t.svs_bank) return 'bank:' + t.svs_bank
-  return ''
+  return t.demo_voice ? 'demo:' + t.demo_voice : ''
 })
 const librariesLoaded = ref(false)
-const lostVoice = computed(() => librariesLoaded.value && !!voiceValue.value
-  && !profiles.value.some((p) => 'profile:' + p.id === voiceValue.value) && !selectedBank.value)
-const selectedBank = computed(() =>
-  svsBanks.value.find((b) => 'bank:' + b.dir === voiceValue.value))
-const bankLangWarning = computed(() =>
-  !!selectedBank.value && !bankFitsSong(selectedBank.value))
+const lostVoice = computed(() => librariesLoaded.value && voiceValue.value.startsWith('profile:')
+  && !profiles.value.some((p) => 'profile:' + p.id === voiceValue.value))
 function setVoice(v: string) {
   const t = track.value
   if (!t) return
-  if (v.startsWith('profile:')) {
-    t.voice_profile_id = v.slice(8)
-    t.svs_bank = ''
-  } else if (v.startsWith('bank:')) {
-    t.voice_profile_id = null
-    t.svs_bank = v.slice(5)
-  } else {
-    t.voice_profile_id = null
-    t.svs_bank = ''
-  }
+  t.voice_profile_id = v.startsWith('profile:') ? v.slice(8) : null
+  t.demo_voice = v.startsWith('demo:') ? v.slice(5) as Track['demo_voice'] : ''
   save()
 }
 
@@ -191,17 +161,15 @@ loadLibraries()
               <option v-for="p in profiles" :key="p.id" :value="'profile:' + p.id">
                 {{ t('inspector.aiVoice', { name: p.name }) }}</option>
             </optgroup>
-            <optgroup v-if="svsBanks.length" :label="t('inspector.voicebanks')">
-              <option v-for="b in svsBanks" :key="b.dir" :value="'bank:' + b.dir">
-                {{ b.name }}{{ bankLangs(b) ? ` · ${bankLangs(b)}` : '' }}{{ bankFitsSong(b) ? '' : ' ⚠' }}
-              </option>
+            <optgroup :label="t('inspector.demoVoices')">
+              <option value="demo:female">{{ t('voices.demo.female') }}</option>
+              <option value="demo:male">{{ t('voices.demo.male') }}</option>
             </optgroup>
           </select>
         </label>
-        <p v-if="bankLangWarning" class="lang-warn small">
-          ⚠ {{ t('inspector.bankLangMismatch', { lang: songLang }) }}
-        </p>
-        <p class="dim small">{{ t('inspector.voiceHint') }}</p>
+        <p v-if="singer && !singer.installed" class="warn-box small">{{ t('inspector.notInstalled') }}
+          <RouterLink to="/voices">{{ t('nav.voices') }}</RouterLink></p>
+        <p v-else class="dim small">{{ t('inspector.voiceHint') }}</p>
         <label class="field">{{ t('inspector.vocalStyle') }}
           <select :value="track.vocal_style ?? 'sing'"
                   @change="track.vocal_style = ($event.target as HTMLSelectElement).value as Track['vocal_style']; save()">
@@ -272,7 +240,6 @@ loadLibraries()
 </template>
 
 <style scoped>
-.lang-warn { color: var(--err); margin: 2px 0 0; }
 .empty { display: flex; align-items: center; justify-content: center; height: 100%; }
 .inspector { display: flex; gap: 16px; padding: 12px; overflow-y: auto; height: 100%; }
 .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }

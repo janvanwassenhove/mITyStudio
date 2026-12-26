@@ -254,7 +254,7 @@ export const useStudioStore = defineStore('studio', () => {
     projects, project, manifest, selectedTrackId, selectedClip, editorRequest,
     inspectorRequest, timeMode, loading, error, saveError, savePending, notices, discardUnsaved, openClipEditor,
     openTrackInspector, canUndo, canRedo, undo, redo,
-    refreshProjects, openProject, closeProject, reloadCurrent, createProject, saveProject, queueSave,
+    refreshProjects, openProject, closeProject, reloadCurrent, createProject, saveProject, queueSave, flushSave,
     syncExternal,
   }
 })

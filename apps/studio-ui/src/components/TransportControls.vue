@@ -279,6 +279,10 @@ async function setTimeSig(ts: string) {
     <button class="icon-btn" :disabled="!studio.canRedo || generation.busy" :title="t('transport.redo')" :aria-label="t('transport.redo')"
             @click="studio.redo()"><Redo2 :size="16" aria-hidden="true" /></button>
     <span v-if="playback.preparing" class="preparing" role="status">{{ t('transport.preparing') }}</span>
+    <span v-else-if="playback.singing" class="preparing" role="status" :title="t('transport.singingTip')">{{
+      t('transport.singing', { pct: Math.round(playback.singProgress * 100) }) }}</span>
+    <span v-else-if="playback.renderWarnings.length" class="preparing" role="status"
+          :title="playback.renderWarnings.join('\n')">{{ playback.renderWarnings[0] }}</span>
     <span v-if="recStatus" class="dim small" role="status">{{ recStatus }}</span>
     <span class="spacer" />
     <div v-if="studio.project" class="song-tools" :inert="generation.busy">
@@ -340,7 +344,7 @@ async function setTimeSig(ts: string) {
 .sep { width: 1px; height: 22px; background: var(--border); }
 .title { font-weight: 600; display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spacer { flex: 1; }
-.preparing { font-size: var(--font-xs); color: var(--warn); }
+.preparing { font-size: var(--font-xs); color: var(--warn); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.rec-on { background: var(--err-fill); border-color: var(--err); color: #fff; }
 .title-btn { border: none; background: transparent; padding: 2px 4px; }
 .title-btn:hover .title { color: var(--accent); }

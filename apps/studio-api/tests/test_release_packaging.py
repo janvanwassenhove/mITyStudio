@@ -112,3 +112,18 @@ def test_dev_install_has_everything_the_app_install_has():
                 for line in (api / file).read_text(encoding="utf-8").splitlines()
                 if line.strip() and not line.startswith("#")}
     assert names("requirements-core.txt") <= names("requirements.txt")
+
+
+def test_everything_the_installer_copies_exists(build_cfg):
+    """A renamed requirements file would only fail while building a release.
+    The interface, Python and the starter sounds are added by that build."""
+    built = {"../studio-ui/dist", "runtime", "seed"}
+    sources = {r["from"] for r in build_cfg["extraResources"]} - built
+    assert all((DESKTOP_PKG.parent / s).exists() for s in sources), sources
+    # the singing voice is installed later, from inside the installed app
+    from app.services.singer.install import REQUIREMENTS
+    assert f"../studio-api/{REQUIREMENTS.name}" in sources
+    targets = {r["from"]: r["to"] for r in build_cfg["extraResources"]}
+    assert targets["../studio-api/app"] == "backend/app"
+    assert targets[f"../studio-api/{REQUIREMENTS.name}"] == \
+        f"backend/{REQUIREMENTS.name}"

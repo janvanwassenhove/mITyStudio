@@ -2,7 +2,7 @@
 
 EN/NL/FR/DE all use the Latin alphabet, so one vowel class covering the
 accented vowels makes syllabification work across the studio's four
-languages (karaoke timing, melody syllable assignment, XTTS pacing).
+languages (karaoke timing and the notes of a melody).
 """
 from __future__ import annotations
 
@@ -33,9 +33,32 @@ def base_vowel(ch: str) -> str:
     return ch.lower().translate(_BASE)
 
 
+# Consonant groups that can START a syllable in EN/NL/FR/DE. Between two
+# vowels, everything before the longest of these closes the syllable before.
+_ONSETS = set("""
+b c d f g h j k l m n p q r s t v w x y z ç ß
+bl br ch chl chr cl cr dr dw fl fr gh gl gn gr kl kn kr kw ph pl pr
+qu sc sch schl schm schn schr schw scr sh sk sl sm sn sp spl spr st str sw
+th thr tr tw vl vr wh wr zw
+""".split())
+_LEAD_C = re.compile(f"^{_C}*", re.IGNORECASE)
+
+
 def word_syllables(word: str) -> list[str]:
-    groups = SYLLABLE_RE.findall(word)
-    return groups or [word]
+    """Split a word where a singer would: "zin-gen", "och-tend-licht".
+    Splitting right after each vowel ("zi-ngen", "o-chte-ndlicht") put whole
+    consonant clusters in front of a note, too fast to be understood."""
+    groups = SYLLABLE_RE.findall(word) or [word]
+    for i in range(1, len(groups)):
+        lead = _LEAD_C.match(groups[i]).group()
+        keep = next((k for k in range(len(lead))
+                     if lead[k:].lower() in _ONSETS), len(lead))
+        if len(lead) > 1 and keep == len(lead):
+            keep = len(lead) - 1
+        if 0 < keep < len(groups[i]):
+            groups[i - 1] += groups[i][:keep]
+            groups[i] = groups[i][keep:]
+    return groups
 
 
 def line_syllables(line: str) -> list[str]:
@@ -50,11 +73,9 @@ def syllable_count(text: str) -> int:
 
 
 # --- language detection ----------------------------------------------------
-# The singing engines need the lyrics' LANGUAGE, not just its text: XTTS
-# pronounces with that language's phonetics and a DiffSinger bank picks its
-# phoneme dictionary from it. Getting it wrong is catastrophic — Dutch words
-# spoken with English phonetics are unintelligible — and the old default of
-# "en" silently did exactly that for every song whose language nobody set.
+# The singing voice needs the lyrics' LANGUAGE, not just its text: Dutch words
+# sung with English sounds cannot be understood, and the old default of "en"
+# did exactly that for every song whose language nobody set.
 #
 # A stopword vote over the four app languages is enough here: lyrics are
 # ordinary prose and we only choose between en/nl/fr/de.
@@ -117,9 +138,8 @@ def resolve_lyrics_language(project, default: str = "en") -> str:
     """The language the singing engines must synthesize in.
 
     Order: an explicitly stored lyrics language wins; otherwise detect it
-    from the actual lyric text. NEVER silently assume English — that made
-    XTTS pronounce Dutch words with English phonetics, which is the single
-    biggest cause of unintelligible vocals.
+    from the actual lyric text. NEVER silently assume English: Dutch words
+    sung with English sounds cannot be understood.
     """
     stored = (getattr(getattr(project, "lyrics", None), "language", "") or "").lower()
     lines = getattr(getattr(project, "lyrics", None), "lines", []) or []

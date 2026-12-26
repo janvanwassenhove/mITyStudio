@@ -1,12 +1,10 @@
 """Vocal quality program: lyric-sheet handling, singing fallback, harmony,
-auto-sing, sustain mapping, sample-op robustness."""
-import numpy as np
-
+auto-sing, sample-op robustness."""
 from app.models.song import LyricsLine, Section, SongProject, Track
 from app.services import operation_applier as oa
 from app.services.music_gen import generate_vocal_melody
+from app.services.singer.engine import lines_with_notes
 from app.services.vocal_autofill import ensure_vocal_melodies
-from app.services.vocal_clone import _lines_with_notes, _map_syllable_frames
 
 
 def _project(sections=("Verse", "Chorus")) -> SongProject:
@@ -59,7 +57,7 @@ def test_lines_with_notes_sequential_fallback():
     # all lines wrongly assigned to the LAST section (the pomm failure)
     p.lyrics.lines = [LyricsLine(section_id=p.sections[1].id, text=t)
                       for t in texts]
-    pairs = _lines_with_notes(p, track)
+    pairs = lines_with_notes(p, track)
     assert len(pairs) == 2                       # both lines sing
     assert pairs[0][1][0]["start"] < 4 * 2       # first line lands in Verse
 
@@ -110,18 +108,12 @@ def test_select_sample_redirects_from_instrument_track(workspace, client):
     assert target.track_type == "sample"         # not the drums track
 
 
-# --- sustain mapping: no slow-motion vowels -----------------------------------
+# --- no half-swallowed words -------------------------------------------------
 
-def test_map_syllable_frames_loops_sustains():
-    rng = np.random.default_rng(0)
-    a, b, span = 100, 120, 300                   # 20 input frames → 300 out
-    idx = _map_syllable_frames(a, b, span, rng)
-    assert len(idx) == span
-    assert idx.min() >= a and idx.max() < b
-    onset = idx[:5]
-    assert list(onset) == list(range(a, a + 5))  # onset at natural speed
-    # the core LOOPS (revisits frames) instead of crawling monotonically
-    assert (np.diff(idx.astype(int)) < 0).any()
-    # short notes still compress linearly (monotonic)
-    short = _map_syllable_frames(a, b, 10, rng)
-    assert (np.diff(short.astype(int)) >= 0).all()
+def test_words_split_where_a_singer_would():
+    from app.services.lyric_text import word_syllables
+    for word, want in {"zingen": "zin-gen", "ochtendlicht": "och-tend-licht",
+                       "stille": "stil-le", "blijven": "blij-ven",
+                       "Sehnsucht": "Sehn-sucht", "endroit": "en-droit",
+                       "following": "fol-lo-wing", "plek": "plek"}.items():
+        assert "-".join(word_syllables(word)) == want

@@ -1,5 +1,5 @@
-# Core backend — everything except the neural voice stack.
-# Desktop first-run installs this; instruments/samples/PSOLA vocals all work.
+# The backend. The singing voice has its own Python environment, installed on
+# demand (app/services/singer/install.py, requirements-singer.txt).
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.7
@@ -10,7 +10,6 @@ python-multipart>=0.0.9
 PyGuitarPro>=0.9
 pypdfium2>=4.30
 pillow>=10.0
-pyworld
 anthropic>=0.40
 openai>=1.50
 mcp>=2.4,<3

@@ -18,7 +18,8 @@ SongProject
 │   │   └── sample opts     source_asset_id, gain_db, loop, fade_in/out_seconds
 │   ├── effects       EffectChain (gain|pan|eq|compressor|reverb|delay|distortion)
 │   ├── volume, pan, mute, solo
-│   └── voice_profile_id    (vocal tracks)
+│   ├── voice_profile_id    (vocal tracks: whose voice)
+│   └── demo_voice          (vocal tracks: female | male, belongs to nobody)
 ├── lyrics            LyricsDocument: language, lines[{section_id, text}]
 ├── source_assets[], mix_settings, render_status
 ├── stems[]           StemRef: track_id, stem_type, path, source_fingerprint

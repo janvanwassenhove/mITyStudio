@@ -92,27 +92,3 @@ def test_prompt_carries_summary_and_relevant_assets(client, workspace):
         project, "en", "make a techno track with a punchy kick")
     assert "library_summary" in prompt
     assert "kick punchy.wav" in prompt
-
-
-def test_alignment_text_folding():
-    """fold(word) == concat(fold(syllable)) must hold — the char-allocation
-    invariant syllable timing depends on."""
-    from app.services.lyric_text import word_syllables
-    from app.services.vocal_align import _fold
-    for word in ("hello", "Straße", "café", "vrolijk", "père", "schönen"):
-        syls = word_syllables(word)
-        assert _fold(word) == "".join(_fold(s) for s in syls), word
-
-
-def test_genre_delivery_resolution():
-    from app.services.vocal_clone import _STYLES, resolve_delivery
-    assert resolve_delivery("sing", "Punk Rock") == "rock"
-    assert resolve_delivery("sing", "acoustic ballad") == "ballad"
-    assert resolve_delivery("sing", "Deep House") == "edm"
-    assert resolve_delivery("sing", "unknown genre") == "sing"
-    assert resolve_delivery("sing", None) == "sing"
-    assert resolve_delivery("powerful", "jazz") == "powerful"  # explicit wins
-    for style in ("ballad", "rock", "jazz", "edm", "country"):
-        assert style in _STYLES
-        assert {"vib", "vib_rate", "breath", "gain",
-                "overshoot", "feel"} <= set(_STYLES[style])

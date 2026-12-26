@@ -1,0 +1,105 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import { en, newSong, openSong, stored } from './helpers'
+
+/** Four seconds of something voice-like for Chrome's stand-in microphone. */
+function voiceFile() {
+  const rate = 48000, n = rate * 4
+  const wav = Buffer.alloc(44 + n * 2)
+  wav.write('RIFF', 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write('WAVEfmt ', 8)
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22)
+  wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28)
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34)
+  wav.write('data', 36); wav.writeUInt32LE(n * 2, 40)
+  for (let i = 0; i < n; i++) {
+    const t = i / rate
+    const v = [1, 0.6, 0.4, 0.2].reduce((s, a, k) => s + a * Math.sin(2 * Math.PI * 180 * (k + 1) * t), 0)
+    wav.writeInt16LE(Math.round(v * 6000), 44 + i * 2)
+  }
+  const path = join(mkdtempSync(join(tmpdir(), 'mity-voice-')), 'voice.wav')
+  writeFileSync(path, wav)
+  return path
+}
+test.use({
+  permissions: ['microphone'],
+  launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
+    `--use-file-for-fake-audio-capture=${voiceFile()}`] },
+})
+
+const singer = (page: Page, more: object) => page.route('**/api/voice/singer/status*', (r) => r.fulfill({ json: {
+  installed: false, supported: true, installing: false, step: '', progress: 0, error: '', needed_gb: 25.5,
+  min_vram_gb: 7.5, card: { name: 'Test card', vram_gb: 8 }, rendering: { active: false, stage: '', value: 0 }, ...more } }))
+
+test('a voice is made by reading one text, only with consent', async ({ page, request }) => {
+  await singer(page, {})
+  await page.goto('/voices?lang=en')
+  await page.getByRole('button', { name: en.voices.newVoice }).click()
+  const dialog = page.locator('dialog')
+  const next = dialog.getByRole('button', { name: en.common.continue })
+  await dialog.locator('input').first().fill('Test singer')
+  await expect(next).toBeDisabled()
+  await dialog.getByRole('checkbox').check()
+  await next.click()
+  const make = dialog.getByRole('button', { name: en.wizard.createProfile })
+  await expect(make).toBeDisabled()
+  await dialog.getByRole('button', { name: en.wizard.record }).click()
+  await page.waitForTimeout(3000)
+  await dialog.getByRole('button', { name: new RegExp(en.common.stop) }).click()
+  // three seconds: usable, with the advice to read everything
+  await expect(dialog.getByText(en.wizard.qa.too_short)).toBeVisible()
+  await make.click()
+  await expect(dialog.getByRole('heading', { name: /Test singer/ })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: en.singer.install })).toBeVisible()
+  const profiles = await (await request.get('/api/voice/profiles')).json()
+  const made = profiles.find((p: { name: string }) => p.name === 'Test singer')
+  expect(made.consent_confirmed).toBe(true)
+  expect(made.consent_notes).toContain('Test singer')
+  expect(made.source_recording_ids).toHaveLength(1)
+})
+
+test('installing shows what it takes, how far it is and what went wrong', async ({ page }) => {
+  await singer(page, {})
+  await page.goto('/voices?lang=en')
+  await expect(page.getByText('26 GB')).toBeVisible()
+  await singer(page, { installing: true, step: 'packages', progress: 0.7 })
+  await page.reload()
+  await expect(page.getByText(en.singer.step.packages)).toBeVisible()
+  await expect(page.getByRole('progressbar')).toBeVisible()
+  await singer(page, { error: 'not enough disk space' })
+  await page.reload()
+  await expect(page.getByText(/not enough disk space/)).toBeVisible()
+  await singer(page, { supported: false, card: { name: '', vram_gb: 0 } })
+  await page.reload()
+  await expect(page.getByText(new RegExp(en.singer.noCardFound))).toBeVisible()
+  await expect(page.getByRole('button', { name: en.singer.install })).toHaveCount(0)
+})
+
+test('a demo voice can be chosen for a song', async ({ page, request }) => {
+  const id = await newSong(request, 'Demo voice')
+  await request.post(`/api/projects/${id}/tracks/quick-add`, { data: { track_type: 'lead_vocal', lyrics: ['sing a little song'] } })
+  await singer(page, { installed: true })
+  await openSong(page, id)
+  await page.locator('.track-label').last().getByRole('button', { name: en.timeline.instrumentFx }).click()
+  await page.getByRole('combobox', { name: en.inspector.singingVoice }).selectOption('demo:male')
+  await expect.poll(async () => (await stored(request, id)).tracks.at(-1).demo_voice).toBe('male')
+})
+
+test('the band plays while the voice is still being sung', async ({ page, request }) => {
+  const id = await newSong(request, 'Singing along')
+  await singer(page, { installed: true, rendering: { active: true, stage: 'sing', value: 0.4 } })
+  const idle = { changed: false, vocals_pending: false, warnings: [], errors: [] }
+  await page.route('**/render/auto?vocals=false', (r) => r.fulfill({ json: { ...idle, vocals_pending: true } }))
+  let sung = () => {}
+  await page.route('**/render/auto?vocals=true', async (r) => {
+    await new Promise<void>((ok) => { sung = ok })
+    await r.fulfill({ json: { ...idle, warnings: ['Lead: a line was not sung'] } })
+  })
+  await openSong(page, id)
+  await page.locator('.transport .play').click()
+  await expect(page.getByText('singing… 40%')).toBeVisible()
+  await expect(page.getByRole('button', { name: en.transport.pause })).toBeEnabled()
+  sung()
+  await expect(page.getByText('Lead: a line was not sung')).toBeVisible()
+})

@@ -12,7 +12,7 @@ consent-gates):
   the vision LLM or any other network service.
 - **No new heavy runtime.** opencv-python is already a dependency; this
   needs neither torch, onnxruntime nor insightface — only two model files
-  (~37 MB total) fetched on demand, like the SVS vocoder.
+  (~37 MB total) fetched on demand.
 - **Separate consent.** Consenting to voice cloning is NOT consent to face
   recognition, so enrolment requires its own flag on the profile.
 - **Templates stay out of shareable exports.** The embedding lives in

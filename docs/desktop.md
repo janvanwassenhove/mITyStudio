@@ -18,16 +18,15 @@ installer ships a *minimal* Python runtime (python-build-standalone) plus the
 backend source; the **first run creates a venv in the user profile and pip-
 installs the core dependencies** (~1–2 min). This keeps installers small,
 solves the CUDA/MPS/CPU torch-wheel problem per machine instead of per
-installer, and works with Applio's checkout-plus-own-venv layout.
+installer.
 
 Tiers installed per machine:
-1. **Core** (first run, automatic): FastAPI backend, rendering, samples,
-   PSOLA/WORLD vocals. Everything works except neural voice.
-2. **Voice AI** (on demand): torch matched to the detected device
-   (`nvidia-smi` → cu124 index; Apple Silicon → default wheels with MPS;
-   else CPU) + `requirements-voice.txt` (XTTS stack), then Applio for
-   training. Device detection is surfaced honestly in the splash:
-   “GPU found — fast training available” vs the CPU warning.
+1. **Core** (first run, automatic): the backend, instruments, samples, mixing,
+   recording your own takes. Everything except singing.
+2. **The singing voice** (on demand, from the Voices screen): its own Python
+   environment and about 16.5 GB of pinned, checksum-verified model files in
+   `<workspace>/models/singer`. Needs an NVIDIA card with 8 GB; the screen says
+   so when there is none. See `app/services/singer/install.py`.
 
 Audio tools: on Windows the bootstrap downloads ffmpeg (gyan.dev) and
 FluidSynth (GitHub release) into the profile and passes
@@ -66,9 +65,6 @@ the same Releases feed at app start.
 
 ## Known-unverified: macOS
 
-The `.dmg` builds in CI, but **MPS behavior of the RVC/XTTS stack has not
-been exercised on real Mac hardware** — PyTorch MPS support for these
-workloads can silently fall back to CPU. Treat Mac voice *training* as
-unvalidated until tested on an actual machine; core studio + inference are
-expected to work but carry the same caveat. (Development machine is
+The `.dmg` builds in CI but has not been tried on real Mac hardware. Singing is
+not available there: it needs an NVIDIA card. (Development machine is
 Windows/NVIDIA.)

@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from app.services.audio_io import read_audio
 from tests.test_midi_export import build_song
 from tests.test_projects import make_project
 from tests.test_sample_analysis import write_tone
@@ -65,7 +66,7 @@ def test_instrument_stem_rendering(client, workspace):
     assert f.status_code == 200
 
 
-def test_instrument_render_falls_back_to_builtin_synth(client):
+def test_instrument_render_falls_back_to_builtin_synth(client, workspace):
     """With no SoundFont in the workspace the built-in synth renders every
     instrument track — batteries-included, never a silent/failed stem."""
     p = build_song(client)
@@ -74,7 +75,7 @@ def test_instrument_render_falls_back_to_builtin_synth(client):
     body = r.json()
     assert body["errors"] == []
     assert len(body["rendered"]) == 2          # Keys + Drums, both via synth
-    assert any("synth" in w.lower() for w in body["warnings"])
+    assert body["warnings"] == []              # the normal way to play
 
     proj = client.get(f"/api/projects/{p['id']}").json()
     assert len(proj["stems"]) == 2
@@ -83,6 +84,8 @@ def test_instrument_render_falls_back_to_builtin_synth(client):
         f = client.get(
             f"/api/projects/{p['id']}/stems/{stem['track_id']}/file")
         assert f.status_code == 200 and len(f.content) > 1000
+        heard, _ = read_audio(workspace.root / stem["path"])
+        assert abs(heard).max() > 0.01
 
 
 def test_sample_stem_rendering(client, workspace):

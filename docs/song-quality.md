@@ -42,7 +42,7 @@ prompt contains a *hand-maintained* operation list that has drifted from
 - **Typed operation interface:** `ChatOperation` + Pydantic validation is already a strict tool schema. No protocol layer needed.
 - **Deterministic asset RAG:** `asset_retrieval.py` (lexical + musical constraints). Previously investigated and deliberately chosen over embeddings/MCP.
 - **Background-job precedent:** `_refine_part_in_background` (threading; `db.get_db` is `threading.local`, so worker threads are safe).
-- **Proven measure-driven loop:** `singing_metrics.py` + `tools/validate_singing.py` + `tools/singing-validation.jsonl` took clone pitch error from 81.6 → 32.3 cents. **This is the pattern to copy for arrangement/mix.**
+- **Proven measure-driven loop:** measuring pitch error after every change took the old vocal engine (since replaced) from 81.6 → 32.3 cents. **This is the pattern to copy for arrangement/mix.**
 - **Built-in synth engine** (new): every instrument renders with zero setup, so generation quality is no longer gated on the user's SoundFont library.
 
 ---
@@ -186,8 +186,8 @@ few seconds). The full-song job runs in the background with a capped total
 number of LLM calls per song. Token usage is already surfaced per reply — keep
 that honest.
 
-**R4 — Evaluation harness + golden genre set.** Mirror
-`tools/validate_singing.py`: a `tools/validate_arrangement.py` plus a jsonl
+**R4 — Evaluation harness + golden genre set.** A
+`tools/validate_arrangement.py` plus a jsonl
 ledger, run over a fixed set of prompts across ~8 genres with expected
 characteristics (tempo range, groove, instrumentation, structure). Without this
 the loop in §6 has nothing to optimise against and "self-improvement" is

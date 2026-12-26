@@ -5,7 +5,7 @@ SongProject
  ├─ MIDI generation      midi/{project}/         (mido, one file per track + full song)
  ├─ instrument stems     stems/{project}/        (FluidSynth CLI + .sf2 per track)
  ├─ sample stems         stems/{project}/        (numpy: placement, loop, gain, fades)
- ├─ vocal stems          stems/{project}/        (MockSingingVoiceEngine + alignment)
+ ├─ vocal stems          stems/{project}/        (services/singer: phrases, cached one by one)
  ├─ effects              applied during mixdown  (gain/pan/delay/reverb/distortion)
  ├─ mixdown              volume/pan/mute/solo → stereo sum → normalize/limit
  └─ export               exports/{project}/      (WAV always, MP3 via ffmpeg)

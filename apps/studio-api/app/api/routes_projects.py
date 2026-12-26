@@ -113,6 +113,11 @@ def update_project(project_id: str, data: dict,
         raise HTTPException(422, errors)
     if errors:
         raise HTTPException(422, errors)
+    # what was rendered is the server's knowledge: a save (or undo) that left
+    # before a render finished must not bring back the old list
+    kept = {t.id for t in project.tracks}
+    project.stems = [s for s in before.stems if s.track_id in kept] \
+        if before.stems else project.stems
     saved = project_repo.save_project(project)
     # learn from what the USER keeps/edits (only this route — never the
     # pipeline's internal saves, which would relearn our own defaults)
@@ -126,6 +131,7 @@ class QuickAddTrackRequest(BaseModel):
     name: str | None = None
     generate: bool = True                 # create a starter part for the song
     voice_profile_id: str | None = None   # vocal tracks: sing with this voice
+    demo_voice: str = ""                  # or with a demo voice: female | male
     lyrics: list[str] | None = None       # vocal tracks: custom lyric lines
     vocal_style: str = "sing"             # sing | rap
     sections: list[str] | None = None     # vocal: which sections to sing
@@ -189,6 +195,8 @@ def quick_add_track(project_id: str, req: QuickAddTrackRequest) -> dict:
                         "vocal_style": req.vocal_style}
         if req.voice_profile_id:
             params["voice_profile_id"] = req.voice_profile_id
+        elif req.demo_voice:
+            params["demo_voice"] = req.demo_voice
         ops.append(ChatOperation(op_type="create_vocal_track", params=params))
         if req.generate:
             lyric_sections = [s for s in project.sections

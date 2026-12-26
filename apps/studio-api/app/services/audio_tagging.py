@@ -2,7 +2,7 @@
 
 Filenames lie or say nothing ("loop_final_2.wav") — CLAP (contrastive
 language-audio pretraining, laion/clap-htsat-unfused via the transformers
-already installed for XTTS) hears the audio itself. One model provides:
+already installed when present) hears the audio itself. One model provides:
 
 - zero-shot CONTENT TAGS against a curated music-production vocabulary
   (kick, snare, synth pad, vocal chop, riser…) stored in the sample analysis

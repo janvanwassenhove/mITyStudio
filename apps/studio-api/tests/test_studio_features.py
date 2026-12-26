@@ -68,30 +68,42 @@ def _make_voice_project(client, workspace, with_profile: bool):
     return r.json(), rec
 
 
-def test_recording_voice_engine(client, workspace):
+def test_the_chosen_voice_sings_the_melody(client, workspace, fake_singer):
     p, _ = _make_voice_project(client, workspace, with_profile=True)
     r = client.post(f"/api/projects/{p['id']}/vocals/render")
     body = r.json()
-    assert body["errors"] == []
-    assert any("recording-voice engine" in log for log in body["render_log"]), \
-        body["render_log"]
+    assert body["errors"] == [], body
+    assert any("My AI Voice" in log for log in body["render_log"])
+    # the model listens to the user's recording, and sings the song's language
+    assert "voice_" in fake_singer[0]["ref"]
+    assert fake_singer[0]["lyrics"] == ["la lo"]
 
     proj = client.get(f"/api/projects/{p['id']}").json()
-    stem = workspace.root / proj["stems"][0]["path"]
-    data, rate = sf.read(str(stem))
-    assert np.abs(data).max() > 0.05  # audible
-
-    # pitch of first note region ≈ C4 (261.6 Hz) even though source was 200 Hz
+    data, rate = sf.read(str(workspace.root / proj["stems"][0]["path"]))
     from app.services.sample_analysis import _estimate_pitch
-    seg = data[: rate, 0] if data.ndim > 1 else data[:rate]
-    note, freq = _estimate_pitch(seg.astype(np.float32), rate)
+    note, freq = _estimate_pitch(data[: rate, 0].astype(np.float32), rate)
     assert freq is not None and abs(freq - 261.6) < 15, (note, freq)
 
 
-def test_formant_engine_without_profile(client, workspace):
+def test_a_demo_voice_needs_no_recording(client, workspace, fake_singer):
     p, _ = _make_voice_project(client, workspace, with_profile=False)
-    r = client.post(f"/api/projects/{p['id']}/vocals/render")
-    assert any("formant engine" in log for log in r.json()["render_log"])
+    p["tracks"][0]["demo_voice"] = "male"
+    client.put(f"/api/projects/{p['id']}", json=p)
+    body = client.post(f"/api/projects/{p['id']}/vocals/render").json()
+    assert body["errors"] == [], body
+    sung = fake_singer[-1]
+    assert sung["gender"] == "male" and sung["ref"].endswith("demo_male.wav")
+
+
+def test_your_own_take_gets_the_chosen_voice(client, workspace, fake_singer):
+    p, rec = _make_voice_project(client, workspace, with_profile=True)
+    p["tracks"][0]["clips"] = [{"clip_type": "sample", "start_beat": 0,
+                               "duration_beats": 4, "source_asset_id": rec["id"]}]
+    client.put(f"/api/projects/{p['id']}", json=p)
+    body = client.post(f"/api/projects/{p['id']}/vocals/render").json()
+    assert body["errors"] == [], body
+    assert any("take sung by My AI Voice" in s for s in body["render_log"])
+    assert "src" in fake_singer[0]
 
 
 def test_recorded_take_mixed_into_vocal_stem(client, workspace):

@@ -51,5 +51,5 @@ def render_vocals(project_id: str) -> dict:
     except ProjectNotFound:
         raise HTTPException(404, "project not found")
     results = vocal_engine.render_vocal_stems(project)
-    project_repo.save_project(project)
+    project_repo.save_stems(project)
     return results

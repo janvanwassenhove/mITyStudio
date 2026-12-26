@@ -1,7 +1,6 @@
 // First-run environment bootstrap: bundled Python runtime → per-machine venv
 // → core dependencies → audio tools (FluidSynth/ffmpeg) → seeded workspace.
-// The heavy neural voice stack installs later, on demand (setup-voice), with
-// a torch build matching the detected device (CUDA > MPS > CPU).
+// The singing voice installs later, from the Voices screen (backend).
 const { spawn, execFileSync } = require('child_process')
 const path = require('path')
 const fs = require('fs')
@@ -52,19 +51,6 @@ function download(url, dest, onStatus) {
     })
     req.on('error', reject)
   })
-}
-
-function detectDevice() {
-  if (WIN || process.platform === 'linux') {
-    try {
-      execFileSync('nvidia-smi', ['-L'], { stdio: 'pipe', windowsHide: true })
-      return 'cuda'
-    } catch {
-      /* no NVIDIA GPU */
-    }
-  }
-  if (process.platform === 'darwin' && process.arch === 'arm64') return 'mps'
-  return 'cpu'
 }
 
 function pythonExe(env) {
@@ -246,15 +232,8 @@ async function ensureEnvironment(opts) {
     resourcesPath: opts.resourcesPath,
     userData: opts.userData,
     workspace: opts.workspace,
-    device: detectDevice(),
   }
   const onStatus = opts.onStatus
-
-  onStatus(env.device === 'cuda'
-    ? 'GPU found — fast voice training available'
-    : env.device === 'mps'
-      ? 'Apple Silicon detected — voice features use MPS (unverified) / CPU'
-      : 'No dedicated GPU detected — voice training will be slow (CPU); everything else is unaffected')
 
   if (env.dev) {
     // dev shell: reuse the repo's venv, tools from PATH, UI from studio-ui/dist
@@ -296,5 +275,5 @@ async function ensureEnvironment(opts) {
   return env
 }
 
-module.exports = { ensureEnvironment, detectDevice, run, download, pythonExe,
+module.exports = { ensureEnvironment, run, download, pythonExe,
                    repairMovedVenv, ensureCorePackages }

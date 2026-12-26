@@ -154,7 +154,8 @@ def render_instrument_stems(project: SongProject) -> dict:
 
     # smart preset matching happens BEFORE MIDI export so bank/program land
     # in the MIDI files
-    results["warnings"].extend(auto_assign_soundfonts(project))
+    for message in auto_assign_soundfonts(project):
+        log.info(message)
     midi_files = midi_export.export_project_midi(project, include_full_song=True)
     eligible = [t for t in midi_export.exportable_tracks(project)
                 if t.track_type not in ("lead_vocal", "backing_vocal")]

@@ -76,7 +76,7 @@ async function auditionPreset() {
   }
 }
 const lyricsText = ref('')
-const voiceProfileId = ref('')
+const voice = ref('demo:female')   // a profile's id, or demo:<gender>
 const vocalStyle = ref<'sing' | 'rap' | 'soft' | 'powerful'>('sing')
 
 // duet support: which lyric sections does this voice sing?
@@ -99,7 +99,7 @@ const isVocal = computed(() => picked.value?.type === 'lead_vocal')
 
 onMounted(async () => {
   profiles.value = await api.get<VoiceProfile[]>('/voice/profiles')
-  if (profiles.value.length) voiceProfileId.value = profiles.value[0].id
+  if (profiles.value.length) voice.value = profiles.value[0].id
   catalog.value = await api.get<typeof catalog.value>('/assets/instruments')
 })
 
@@ -119,7 +119,8 @@ async function add() {
         program: presetChoice.value?.program ?? null,
         preset: presetChoice.value?.label ?? '',
         synth_patch: presetChoice.value?.synth_patch ?? '',
-        voice_profile_id: isVocal.value && voiceProfileId.value ? voiceProfileId.value : null,
+        voice_profile_id: isVocal.value && !voice.value.startsWith('demo:') && voice.value ? voice.value : null,
+        demo_voice: isVocal.value && voice.value.startsWith('demo:') ? voice.value.slice(5) : '',
         lyrics: isVocal.value && lines.length ? lines : null,
         vocal_style: vocalStyle.value,
         sections: isVocal.value && !lines.length && selectedSections.value.length < lyricSections.value.length
@@ -197,10 +198,10 @@ async function add() {
           </label>
           <label class="field">
             {{ t('addTrack.singingVoice') }}
-            <select v-model="voiceProfileId">
-              <option v-if="profiles.length === 0" value="">{{ t('addTrack.syntheticNone') }}</option>
-              <option v-for="p in profiles" :key="p.id" :value="p.id">🎙 {{ t('addTrack.yourVoice', { name: p.name }) }}</option>
-              <option v-if="profiles.length" value="">{{ t('addTrack.syntheticInstead') }}</option>
+            <select v-model="voice">
+              <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
+              <option value="demo:female">{{ t('voices.demo.female') }}</option>
+              <option value="demo:male">{{ t('voices.demo.male') }}</option>
             </select>
             <span v-if="!profiles.length" class="dim block small">
               {{ t('addTrack.voiceHint') }}

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { PlaybackManifest } from '../api/types'
+import type { SingerStatus } from '../composables/singer'
 import * as synth from '../lib/synth'
 import { useStudioStore } from './studio'
 
@@ -20,6 +21,8 @@ export const usePlaybackStore = defineStore('playback', () => {
   const playhead = ref(0) // seconds
   const stemsLoaded = ref(0)
   const preparing = ref(false)      // auto-render in progress
+  const singing = ref(false)        // the singer takes minutes: never blocks playing
+  const singProgress = ref(0)
   const renderWarnings = ref<string[]>([])
   const metronome = ref(false)
 
@@ -255,18 +258,49 @@ export const usePlaybackStore = defineStore('playback', () => {
     if (m.clips.length > 0) {
       preparing.value = true
       try {
-        const res = await api.post<{ changed: boolean; errors: string[]; warnings: string[] }>(
-          `/projects/${m.project_id}/render/auto`)
+        const res = await render(m.project_id, false)
         renderWarnings.value = [...(res.errors ?? []), ...(res.warnings ?? [])]
-        if (res.changed && playing.value) {
-          buffers = new Map()
-          stemsLoaded.value = 0
-          await studio.reloadCurrent()
-          const m2 = studio.manifest
-          if (playing.value && m2) await startPlayback(m2)  // swap to stems
-        }
+        if (res.changed && playing.value) await swapStems()
+        if (res.vocals_pending) void sing(m.project_id)
       } catch { /* rendering unavailable — the live synth keeps playing */ }
       finally { preparing.value = false }
+    }
+  }
+
+  type Rendered = { changed: boolean; vocals_pending: boolean; errors: string[]; warnings: string[] }
+  const render = (id: string, vocals: boolean) =>
+    api.post<Rendered>(`/projects/${id}/render/auto?vocals=${vocals}`)
+
+  /** Continue with freshly rendered stems, without a gap in the song. */
+  async function swapStems() {
+    await studio.flushSave()      // an edit still on its way must not be lost
+    await studio.reloadCurrent()
+    buffers = new Map()
+    stemsLoaded.value = 0
+    if (playing.value && studio.manifest) await startPlayback(studio.manifest)
+  }
+
+  /** The band already plays; the voice joins as soon as it is sung. */
+  async function sing(id: string) {
+    if (singing.value) return
+    singing.value = true
+    singProgress.value = 0
+    const watcher = window.setInterval(async () => {
+      try {
+        const s = await api.get<SingerStatus>('/voice/singer/status?log_lines=0')
+        if (s.rendering.active) singProgress.value = s.rendering.value
+      } catch { /* busy */ }
+    }, 2000)
+    try {
+      const res = await render(id, true)
+      if (studio.project?.id !== id) return
+      renderWarnings.value = [...(res.errors ?? []), ...(res.warnings ?? [])]
+      if (res.changed) await swapStems()
+    } catch (e) {
+      renderWarnings.value = [String(e)]
+    } finally {
+      window.clearInterval(watcher)
+      singing.value = false
     }
   }
 
@@ -330,6 +364,6 @@ export const usePlaybackStore = defineStore('playback', () => {
     trackChains = new Map()
   })
 
-  return { playing, playhead, duration, stemsLoaded, preparing, renderWarnings,
+  return { playing, playhead, duration, stemsLoaded, preparing, singing, singProgress, renderWarnings,
            metronome, play, pause, stop, seek, loadStems }
 })

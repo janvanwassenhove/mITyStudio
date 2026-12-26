@@ -1,0 +1,284 @@
+[
+ {
+  "path": "ace/audio_token_detokenizer/config.json",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/audio_token_detokenizer/config.json",
+  "size": 522,
+  "sha256": "ad6c2d3ad7ed738408858fbe8a51f8c8c3125e8f83b4d2330cb823636954cf15"
+ },
+ {
+  "path": "ace/audio_token_detokenizer/diffusion_pytorch_model.safetensors",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/audio_token_detokenizer/diffusion_pytorch_model.safetensors",
+  "size": 210026424,
+  "sha256": "744612a9406114fc5b3661e3682f9bd835dc737538b9777124c874303bbbb837"
+ },
+ {
+  "path": "ace/audio_tokenizer/config.json",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/audio_tokenizer/config.json",
+  "size": 637,
+  "sha256": "a2b4deb216c81ad40b38fe25551f976ff167a3f124e09ae91efc8e34d1bf6874"
+ },
+ {
+  "path": "ace/audio_tokenizer/diffusion_pytorch_model.safetensors",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/audio_tokenizer/diffusion_pytorch_model.safetensors",
+  "size": 210068124,
+  "sha256": "f8f46814109ba8bb451fef2122cb7ff58093856a9f2e5464e32f06b71404973b"
+ },
+ {
+  "path": "ace/condition_encoder/config.json",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/condition_encoder/config.json",
+  "size": 502,
+  "sha256": "76e9eeba7b3248500cd0f5fb7ecd66129af0c9ea98ffb762bd8879753595233b"
+ },
+ {
+  "path": "ace/text_encoder/config.json",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/text_encoder/config.json",
+  "size": 1354,
+  "sha256": "c55e1b1f5e665d7c65661a6c278cbdd31c48a31565fa4218c06cd56078224ddc"
+ },
+ {
+  "path": "ace/text_encoder/model.safetensors",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/text_encoder/model.safetensors",
+  "size": 1191586416,
+  "sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd"
+ },
+ {
+  "path": "ace/tokenizer/added_tokens.json",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/tokenizer/added_tokens.json",
+  "size": 707,
+  "sha256": "c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680"
+ },
+ {
+  "path": "ace/tokenizer/chat_template.jinja",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/tokenizer/chat_template.jinja",
+  "size": 4116,
+  "sha256": "87a2728cb8dc9fe424d624542f6060ec05a1d285ebbec578bb078900e33396b5"
+ },
+ {
+  "path": "ace/tokenizer/merges.txt",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/tokenizer/merges.txt",
+  "size": 1671853,
+  "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+ },
+ {
+  "path": "ace/tokenizer/special_tokens_map.json",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/tokenizer/special_tokens_map.json",
+  "size": 613,
+  "sha256": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd"
+ },
+ {
+  "path": "ace/tokenizer/tokenizer.json",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/tokenizer/tokenizer.json",
+  "size": 11423705,
+  "sha256": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a"
+ },
+ {
+  "path": "ace/tokenizer/tokenizer_config.json",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/tokenizer/tokenizer_config.json",
+  "size": 5404,
+  "sha256": "443bfa629eb16387a12edbf92a76f6a6f10b2af3b53d87ba1550adfcf45f7fa0"
+ },
+ {
+  "path": "ace/tokenizer/vocab.json",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/tokenizer/vocab.json",
+  "size": 2776833,
+  "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+ },
+ {
+  "path": "ace/transformer/config.json",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/transformer/config.json",
+  "size": 1303,
+  "sha256": "e439da129abf783fdf01d167bc5350d1496dd83f3973eb4d8e1dfb2beeb72b93"
+ },
+ {
+  "path": "ace/vae/config.json",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/vae/config.json",
+  "size": 438,
+  "sha256": "164a21874900efa4813175f812a7816408551b8c5ac38f2deb65347acb2fc3eb"
+ },
+ {
+  "path": "ace/vae/diffusion_pytorch_model.safetensors",
+  "url": "https://huggingface.co/ACE-Step/acestep-v15-xl-sft-diffusers/resolve/4bf7b60a63b27144f539f980927eeb89f5f912b0/vae/diffusion_pytorch_model.safetensors",
+  "size": 337431388,
+  "sha256": "da17edb604c40deaf09e9b24974e590d1ca83a374070e5d0884cfa4bed9a99b0"
+ },
+ {
+  "path": "laion/code/midi_dsp_synth.py",
+  "url": "https://huggingface.co/laion/ACE-Step-1.5-XL-25Hz-MIDI-Singing-V2-DPO/resolve/5b468d69da833c7553f53ce073fb85515e142d14/code/midi_dsp_synth.py",
+  "size": 14948,
+  "sha256": "ed716484365ef0486f158cbbd035d8645d50e1046fff3ea833ece487976a2a84"
+ },
+ {
+  "path": "laion/cond_enc_bf16.pt",
+  "url": "https://huggingface.co/laion/ACE-Step-1.5-XL-25Hz-MIDI-Singing-V2-DPO/resolve/5b468d69da833c7553f53ce073fb85515e142d14/cond_enc_bf16.pt",
+  "size": 1218706459,
+  "sha256": "75d02d6793b28a21d4d41d76ddc71aa47908c1a6279b2d55e1be1eb1605cf125"
+ },
+ {
+  "path": "laion/dit_full_bf16.pt",
+  "url": "https://huggingface.co/laion/ACE-Step-1.5-XL-25Hz-MIDI-Singing-V2-DPO/resolve/5b468d69da833c7553f53ce073fb85515e142d14/dit_full_bf16.pt",
+  "size": 8337996435,
+  "sha256": "71c386ff2e51068b49bfc1155d270f06aeb42b627038f49cf806341fef65ee5c"
+ },
+ {
+  "path": "tok25/inference_code/mn5_codec_models.py",
+  "url": "https://huggingface.co/laion/ACE-Step-1.5-25Hz-Semantic-Tokenizer/resolve/e831907477e732c891f6b88d6a7eda0b08f15c84/inference_code/mn5_codec_models.py",
+  "size": 24946,
+  "sha256": "336a1045e7313f74cafb8077f27013ca663ee386f7e53379d1a7e8ba9e8d3516"
+ },
+ {
+  "path": "tok25/LICENSE",
+  "url": "https://huggingface.co/laion/ACE-Step-1.5-25Hz-Semantic-Tokenizer/resolve/e831907477e732c891f6b88d6a7eda0b08f15c84/LICENSE",
+  "size": 598,
+  "sha256": "c7963d5f486ca7f94b9141d20a08f0f2ec6f44447ceab499d8adc6ca516cf71e"
+ },
+ {
+  "path": "tok25/weights/best_f1a_25hz.pt",
+  "url": "https://huggingface.co/laion/ACE-Step-1.5-25Hz-Semantic-Tokenizer/resolve/e831907477e732c891f6b88d6a7eda0b08f15c84/weights/best_f1a_25hz.pt",
+  "size": 420143513,
+  "sha256": "3a273e5001e2acb792818f6d525aa41f602b6a4c5b2864dbc3b6e39fdc3d7d11"
+ },
+ {
+  "path": "tok25/weights/detok_lora/adapter_config.json",
+  "url": "https://huggingface.co/laion/ACE-Step-1.5-25Hz-Semantic-Tokenizer/resolve/e831907477e732c891f6b88d6a7eda0b08f15c84/weights/detok_lora/adapter_config.json",
+  "size": 1335,
+  "sha256": "f82147b2455b0e0717f04f8cffb00ee85689d307d0b06d66bc2e73ea0fc8cd22"
+ },
+ {
+  "path": "tok25/weights/detok_lora/adapter_model.safetensors",
+  "url": "https://huggingface.co/laion/ACE-Step-1.5-25Hz-Semantic-Tokenizer/resolve/e831907477e732c891f6b88d6a7eda0b08f15c84/weights/detok_lora/adapter_model.safetensors",
+  "size": 21516176,
+  "sha256": "5c2d8c38ec786b5c7a7327f1434ef3b8f4d32c47cc0155ee0d146b4b64641a2f"
+ },
+ {
+  "path": "tok25/weights/fsq_ctx_bridge.pt",
+  "url": "https://huggingface.co/laion/ACE-Step-1.5-25Hz-Semantic-Tokenizer/resolve/e831907477e732c891f6b88d6a7eda0b08f15c84/weights/fsq_ctx_bridge.pt",
+  "size": 16609161,
+  "sha256": "9b97b603e7372a7d6771660feadb6a26acd9e99513aa30e7b3f0b2502b5dc600"
+ },
+ {
+  "path": "tok25/weights/temporal_refiner.pt",
+  "url": "https://huggingface.co/laion/ACE-Step-1.5-25Hz-Semantic-Tokenizer/resolve/e831907477e732c891f6b88d6a7eda0b08f15c84/weights/temporal_refiner.pt",
+  "size": 5994035,
+  "sha256": "b54bb88610164344bc2c31b12e14a08dafb4b1e5bdd3e533a564d58b5e06f6bc"
+ },
+ {
+  "path": "soulx/config.yaml",
+  "url": "https://huggingface.co/Soul-AILab/SoulX-Singer/resolve/ecbb8cd605dcd557e15637b3327230cd933dcad8/config.yaml",
+  "size": 579,
+  "sha256": "d164c978dde6f57e1075bc21ef5f9b7b27895267f35b735cebe863418492be38"
+ },
+ {
+  "path": "soulx/model-svc.pt",
+  "url": "https://huggingface.co/Soul-AILab/SoulX-Singer/resolve/ecbb8cd605dcd557e15637b3327230cd933dcad8/model-svc.pt",
+  "size": 2793965154,
+  "sha256": "38e72d9e15be6eef3cc937daaf81421a7b5b546816786530bb9aa346cee5d43c"
+ },
+ {
+  "path": "soulx-code/LICENSE",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/LICENSE",
+  "size": 11357,
+  "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+ },
+ {
+  "path": "soulx-code/soulxsinger/__init__.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/__init__.py",
+  "size": 0,
+  "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "path": "soulx-code/soulxsinger/config/soulxsinger.yaml",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/config/soulxsinger.yaml",
+  "size": 579,
+  "sha256": "d164c978dde6f57e1075bc21ef5f9b7b27895267f35b735cebe863418492be38"
+ },
+ {
+  "path": "soulx-code/soulxsinger/models/modules/convnext.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/models/modules/convnext.py",
+  "size": 1517,
+  "sha256": "8aa5109a43499f38658f0b48a64302794d8b8df760e870118bd6a15360358a83"
+ },
+ {
+  "path": "soulx-code/soulxsinger/models/modules/decoder.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/models/modules/decoder.py",
+  "size": 1021,
+  "sha256": "e46bdbcb4be86ff6cc212e4d90788034e435070e7a18ab1ed73dabf183eb72dc"
+ },
+ {
+  "path": "soulx-code/soulxsinger/models/modules/flow_matching.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/models/modules/flow_matching.py",
+  "size": 15214,
+  "sha256": "c6aa218264e46c9c9ff95ee1274c994742169e2aabb17aa98f4ec347a72243e4"
+ },
+ {
+  "path": "soulx-code/soulxsinger/models/modules/llama.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/models/modules/llama.py",
+  "size": 12422,
+  "sha256": "c4a7a44e65a946ce9f28bbb1e0ef47766fea2e28e0ac200bb9da1bd0bf540caf"
+ },
+ {
+  "path": "soulx-code/soulxsinger/models/modules/mel_transform.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/models/modules/mel_transform.py",
+  "size": 4429,
+  "sha256": "d0bbc1907611e03f49f5756d7b4aa0f53340d309acdb1388d92bdfc959f2c015"
+ },
+ {
+  "path": "soulx-code/soulxsinger/models/modules/vocoder.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/models/modules/vocoder.py",
+  "size": 35777,
+  "sha256": "236494ffab451c2876537d66c92b12841579367185c8ae23a7b1c39041972327"
+ },
+ {
+  "path": "soulx-code/soulxsinger/models/modules/whisper_encoder.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/models/modules/whisper_encoder.py",
+  "size": 2668,
+  "sha256": "1d7e8f8be199a8e3664842541241c31f47c259d836047f7a188527a8035a8683"
+ },
+ {
+  "path": "soulx-code/soulxsinger/models/soulxsinger.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/models/soulxsinger.py",
+  "size": 7406,
+  "sha256": "b44ad3acd39af89eec43fd1c98dafab53e48d098ac2a9c5359eb0dd33fd9e5c0"
+ },
+ {
+  "path": "soulx-code/soulxsinger/models/soulxsinger_svc.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/models/soulxsinger_svc.py",
+  "size": 14958,
+  "sha256": "21e1b0e1b236fe3c70f5ac215a4fc6482e4ce6b7dd75fbd9400b42fa46588cea"
+ },
+ {
+  "path": "soulx-code/soulxsinger/utils/audio_utils.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/utils/audio_utils.py",
+  "size": 628,
+  "sha256": "bc9c5dd6914702eca911b0845879b40849b3a6ee111ab6846e6ab837622f62cb"
+ },
+ {
+  "path": "soulx-code/soulxsinger/utils/data_processor.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/utils/data_processor.py",
+  "size": 6683,
+  "sha256": "2d8f118236a07fe3e7766efa2676712a73dd05313ce791a048b6f1949dcee418"
+ },
+ {
+  "path": "soulx-code/soulxsinger/utils/file_utils.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/utils/file_utils.py",
+  "size": 2396,
+  "sha256": "92d85ccfba78b03a14dc8cbe4ebbcb24390ef0f21c0b74308fea2aae751f96d5"
+ },
+ {
+  "path": "soulx-code/soulxsinger/utils/pitch_utils.py",
+  "url": "https://huggingface.co/spaces/Soul-AILab/SoulX-Singer/resolve/339c325cbfbf8cf81bb1c1c9860df351f45758ae/soulxsinger/utils/pitch_utils.py",
+  "size": 4630,
+  "sha256": "9efd749c7d3df17f27f39c8a73ee4228c713e3202359fe1411bc12a482c73023"
+ },
+ {
+  "path": "whisper/base.pt",
+  "url": "https://openaipublic.azureedge.net/main/whisper/models/ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e/base.pt",
+  "size": 145262807,
+  "sha256": "ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e"
+ },
+ {
+  "path": "whisper/large-v3-turbo.pt",
+  "url": "https://openaipublic.azureedge.net/main/whisper/models/aff26ae408abcba5fbf8813c21e62b0941638c5f6eebfb145be0c9839262a19a/large-v3-turbo.pt",
+  "size": 1617941637,
+  "sha256": "aff26ae408abcba5fbf8813c21e62b0941638c5f6eebfb145be0c9839262a19a"
+ }
+]

@@ -100,8 +100,8 @@ def test_photo_reading_names_the_paid_service(client, workspace, monkeypatch):
 
 def test_checks_cover_every_ai_part(client, workspace):
     ids = {c["id"] for c in client.get("/api/settings/ai-checks").json()}
-    assert ids == {"singing", "voice_clone", "voice_training", "face",
-                   "instruments", "export", "outside_apps"}
+    assert ids == {"singing", "face", "instruments", "export",
+                   "outside_apps"}
 
 
 @pytest.mark.parametrize("message,kind", [

@@ -95,22 +95,12 @@ def photo_route() -> dict:
 def _voice_checks() -> list[dict]:
     from . import face_id, voice_profiles
     from .capabilities import detect_capabilities
-    from .rvc_convert import rvc_available, training_status
-    from .svs_engine import svs_status
 
     caps = detect_capabilities()
-    svs = svs_status()
-    banks = len(svs["banks"])
     profiles = voice_profiles.list_profiles()
-    trained = sum(1 for p in profiles if training_status(p).get("ready"))
     face = face_id.status()
     return [
-        {"id": "singing", "count": banks,
-         "ok": bool(svs["runtime_available"] and svs["vocoder_installed"]
-                    and banks)},
-        {"id": "voice_clone", "count": len(profiles),
-         "ok": bool(caps.get("voice_clone"))},
-        {"id": "voice_training", "count": trained, "ok": rvc_available()},
+        {"id": "singing", "count": len(profiles), "ok": bool(caps["singing"])},
         {"id": "face", "count": sum(1 for p in profiles if p.face_enrolled),
          "ok": bool(face["available"])},
         {"id": "instruments", "count": 0, "ok": bool(caps.get("fluidsynth"))},

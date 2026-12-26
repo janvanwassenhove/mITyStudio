@@ -154,10 +154,13 @@ OP_REGISTRY: dict[str, dict[str, str]] = {
                "final section out so it resolves instead of stopping "
                "abruptly mid-bar"},
     "create_vocal_track": {
-        "params": "name?, track_type, voice_profile_id?, vocal_style? "
+        "params": "name?, track_type, voice_profile_id? or demo_voice? "
+                  "(female|male), vocal_style? "
                   "(sing|rap|soft|powerful)", "use": ""},
     "assign_voice_profile": {
-        "params": "track, voice_profile_id", "use": ""},
+        "params": "track, voice_profile_id or demo_voice (female|male)",
+        "use": "who sings this track. A demo voice belongs to nobody and is "
+               "always allowed; a profile is a real person who consented"},
     "render_stems": {
         "params": "(none)",
         "use": "rarely needed — rendering happens automatically on play"},

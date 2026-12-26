@@ -38,55 +38,9 @@ def test_take_qa_verdicts(workspace, tmp_path):
     assert "too short" in qa_take(tmp_path / "short.wav")["issues"]
 
 
-def test_range_detection(workspace, tmp_path):
-    from app.services.voice_wizard import detect_range
-    rate = 22050
-    # a sung 'scale': A2 (110) up to A4 (440) in steps
-    freqs = [110 * 2 ** (i / 6) for i in range(13)]
-    audio = np.concatenate([
-        0.4 * np.sin(2 * np.pi * f * np.linspace(0, 0.5, rate // 2, endpoint=False))
-        for f in freqs])
-    _write(tmp_path / "scale.wav", audio)
-    r = detect_range(tmp_path / "scale.wav")
-    assert "error" not in r
-    assert 43 <= r["low_midi"] <= 47      # ~A2
-    assert 67 <= r["high_midi"] <= 71     # ~A4
-    assert "–" in r["vocal_range"]
-
-
 def test_wizard_endpoints(client, workspace):
-    exercises = client.get("/api/voice/wizard/exercises").json()
-    assert len(exercises) >= 5
-    assert all({"id", "title", "coach", "guide"} <= set(e) for e in exercises)
-
-    # every exercise carries a karaoke guide; note exercises expose timed cues
-    by_id = {e["id"]: e for e in exercises}
-    phrase = by_id["phrase"]["guide"]
-    assert phrase["kind"] == "notes" and len(phrase["cues"]) == 5
-    assert phrase["cues"][0]["note"] and phrase["cues"][0]["at"] == 0.0
-    assert phrase["cues"][1]["at"] > phrase["cues"][0]["at"]  # cues advance
-
-    # spoken exercises carry fixed text, localized by ?language=
-    en = {e["id"]: e for e in client.get(
-        "/api/voice/wizard/exercises?language=en").json()}
-    nl = {e["id"]: e for e in client.get(
-        "/api/voice/wizard/exercises?language=nl").json()}
-    assert en["speech"]["guide"]["lines"] != nl["speech"]["guide"]["lines"]
-    assert en["speech"]["guide"]["kind"] == "text"
-
-    g = client.get(f"/api/voice/wizard/guide/{exercises[0]['id']}")
-    assert g.status_code == 200
-    assert g.headers["content-type"].startswith("audio/")
-    assert client.get("/api/voice/wizard/guide/nope").status_code == 404
-
-    d = client.get("/api/voice/device").json()
-    assert d["device"] in ("cuda", "mps", "cpu")
-    assert d["recommended_tier"] in ("quick", "full")
-    assert d["tiers"] == {"quick": 60, "full": 200}
-
-    # engine-install status is a safe read (POST would spawn a real pip run);
-    # the test env disables the clone engine, so it reports not-installed
-    st = client.get("/api/voice/engine/status").json()
+    # reading the installation status never starts one
+    st = client.get("/api/voice/singer/status").json()
     assert st["installed"] is False and st["installing"] is False
     assert isinstance(st["log"], list)
 
@@ -125,15 +79,14 @@ def test_confidence_endpoint(client, workspace):
     c = client.get(f"/api/voice/profiles/{p['id']}/confidence").json()
     assert 0 <= c["score"] <= 1
     assert c["minutes"] < 1
-    assert any("5 minutes" in n for n in c["notes"])  # honest about tiny data
+    assert c["note_codes"] == ["too_short"] and c["score"] < 0.1
 
 
-def test_train_tier_validation(client, workspace):
-    rec = upload_recording(client)
-    p = client.post("/api/voice/profiles", json={
-        "name": "V", "source_recording_ids": [rec["id"]],
-        "consent_confirmed": True}).json()
-    # bad tier rejected before anything else
-    assert client.post(f"/api/voice/profiles/{p['id']}/train?tier=turbo").status_code == 422
-    # rvc stack not installed in the isolated test workspace → clean 503
-    assert client.post(f"/api/voice/profiles/{p['id']}/train?tier=quick").status_code == 503
+def test_twelve_seconds_are_enough():
+    from types import SimpleNamespace
+    from app.services.voice_wizard import profile_confidence
+    who = SimpleNamespace(vocal_range="A2-E4")
+    c = profile_confidence(who, [{"minutes": 0.25}])
+    assert c["score"] == 1.0 and c["note_codes"] == ["enough_audio"]
+    c = profile_confidence(who, [{"minutes": 0.1}, {"minutes": 0.15}])
+    assert c["note_codes"] == ["short_takes"]

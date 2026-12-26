@@ -114,11 +114,9 @@ class Track(BaseModel):
     solo: bool = False
     # vocal tracks
     voice_profile_id: str | None = None
-    # SVS singing voice: which DiffSinger voicebank sings this track (dir
-    # name under voices/svs/). When a voice_profile_id is ALSO set, the bank
-    # sings and RVC re-voices to that trained profile; when it's empty, you
-    # hear the VOICEBANK'S OWN voice (no RVC). Empty = auto-pick a bank.
-    svs_bank: str = ""
+    # a demo voice that belongs to nobody; a voice_profile_id goes first, and
+    # with neither set the user's first consented voice sings
+    demo_voice: Literal["", "female", "male"] = ""
     # delivery style: sing (default), rap (rhythm-locked natural pitch),
     # soft (airy/breathy, light vibrato), powerful (belted, deep vibrato)
     vocal_style: Literal["sing", "rap", "soft", "powerful"] = "sing"
@@ -175,12 +173,6 @@ class StemRef(BaseModel):
     asset_id: str | None = None
     rendered_at: str = Field(default_factory=now_iso)
     source_fingerprint: str = ""   # hash of track content when rendered
-    # vocal stems: which engine quality produced this stem (3=neural clone,
-    # 2=recording/PSOLA, 1=formant) + the content-only hash — a backend
-    # missing the voice stack must NEVER overwrite a better, content-fresh
-    # stem with a word-less fallback render
-    engine_tier: int = 0
-    content_fingerprint: str = ""
 
 
 class SongProject(BaseModel):

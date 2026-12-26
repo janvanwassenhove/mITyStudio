@@ -28,7 +28,7 @@ def export_midi(project_id: str) -> dict:
         outputs = midi_export.export_project_midi(project)
     except midi_export.MidiExportError as e:
         raise HTTPException(422, str(e))
-    project_repo.save_project(project)
+    project_repo.save_stems(project)
     return {"midi_files": outputs, "count": len(outputs)}
 
 
@@ -36,7 +36,7 @@ def export_midi(project_id: str) -> dict:
 def render_instrument_stems(project_id: str) -> dict:
     project = _load(project_id)
     results = soundfont_renderer.render_instrument_stems(project)
-    project_repo.save_project(project)
+    project_repo.save_stems(project)
     return results
 
 
@@ -44,26 +44,29 @@ def render_instrument_stems(project_id: str) -> dict:
 def render_sample_stems(project_id: str) -> dict:
     project = _load(project_id)
     results = sample_renderer.render_sample_stems(project)
-    project_repo.save_project(project)
+    project_repo.save_stems(project)
     return results
 
 
 @router.post("/{project_id}/render/auto")
-def auto_render(project_id: str) -> dict:
+def auto_render(project_id: str, vocals: bool = True) -> dict:
     """Render whatever is missing or stale (instruments, samples, vocals) in
     one call — used by the frontend before playback so the user never has to
-    render manually. Up-to-date stems are skipped via fingerprints."""
+    render manually. Up-to-date stems are skipped via fingerprints.
+    vocals=false leaves the singing out: that takes minutes, and the band
+    should not have to wait for the singer."""
     from ..services.mix_export import ExportJob, ensure_stems
     project = _load(project_id)
     before = {(s.track_id, s.stem_type, s.source_fingerprint, s.rendered_at)
               for s in project.stems}
     job = ExportJob(project_id=project_id)  # collector for warnings/errors
-    ensure_stems(project, job)
-    project_repo.save_project(project)
+    vocals_pending = ensure_stems(project, job, vocals=vocals)
+    project_repo.save_stems(project)
     after = {(s.track_id, s.stem_type, s.source_fingerprint, s.rendered_at)
              for s in project.stems}
     return {"changed": before != after,
             "stems": len(project.stems),
+            "vocals_pending": vocals_pending,
             "warnings": job.warnings,
             "errors": job.errors}
 

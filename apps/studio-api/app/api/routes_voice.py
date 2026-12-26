@@ -66,78 +66,33 @@ async def upload_recording(file: UploadFile = File(...),
 
 
 # --------------------------------------------------------------------------
-# guided recording wizard
+# the singing voice, and checking a recording
 # --------------------------------------------------------------------------
 
-@router.get("/device")
-def device() -> dict:
-    """Detected acceleration (CUDA > MPS > CPU) + honest training expectation."""
-    from ..services.voice_wizard import TIER_EPOCHS, detect_device
-    return {**detect_device(), "tiers": TIER_EPOCHS}
+@router.get("/singer/status")
+def singer_status(log_lines: int = 40) -> dict:
+    """The singing voice: installed or not, whether this computer can run it,
+    and how far an installation or a render is."""
+    from ..services.singer.install import status
+    return status(log_lines)
 
 
-@router.get("/wizard/exercises")
-def wizard_exercises(language: str = "en") -> list[dict]:
-    """Exercises plus their karaoke guide (fixed notes/phrases) for the given
-    language, so the UI can show exactly what to sing and when."""
-    from ..services.voice_wizard import EXERCISES, guide_for
-    return [{**e, "guide": guide_for(e["id"], language)} for e in EXERCISES]
-
-
-@router.get("/svs/status")
-def svs_status() -> dict:
-    """SVS (DiffSinger) singing engine: installed voicebanks + what's
-    missing. Banks are dropped into voices/svs/<bank>/ by the user."""
-    from ..services.svs_engine import svs_status as status
-    return status()
-
-
-@router.get("/svs/preview/{bank_dir}")
-def svs_preview(bank_dir: str) -> FileResponse:
-    """Audition a voicebank in its OWN voice — a short sung phrase (no RVC)."""
-    from ..services.svs_engine import preview_bank
-    out = preview_bank(bank_dir)
-    if out is None or not out.exists():
-        raise HTTPException(422, "could not render a preview for this "
-                            "voicebank (missing vocoder, or English "
-                            "phonemes unavailable)")
-    return FileResponse(out, media_type="audio/wav",
-                        filename=f"preview_{bank_dir[:20]}.wav")
-
-
-@router.post("/svs/install-vocoder")
-def svs_install_vocoder() -> dict:
-    """One-time download of the shared NSF-HiFiGAN vocoder (~50 MB) every
-    DiffSinger voicebank needs."""
-    from ..services.svs_engine import install_vocoder
-    try:
-        return install_vocoder()
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"vocoder download failed: {e}")
-
-
-@router.post("/engine/install")
-def voice_engine_install() -> dict:
-    """Install the optional neural voice stack (torch + XTTS) into the running
-    venv, matched to the detected device. Runs in the background; poll
-    /voice/engine/status for progress."""
-    from ..services.voice_engine_install import start_install
+@router.post("/singer/install")
+def singer_install() -> dict:
+    """Download and set up the singing voice in the background; poll
+    /voice/singer/status. Calling it again resumes a broken download."""
+    from ..services.singer.install import start_install
     return start_install()
 
 
-@router.get("/engine/status")
-def voice_engine_status(log_lines: int = 60) -> dict:
-    from ..services.voice_engine_install import install_status
-    return install_status(log_lines)
-
-
-@router.get("/wizard/guide/{exercise_id}")
-def wizard_guide(exercise_id: str) -> FileResponse:
-    """Synthesized guide clip the user hears before attempting a take."""
-    from ..services.voice_wizard import EXERCISES, render_guide
-    if exercise_id not in {e["id"] for e in EXERCISES}:
-        raise HTTPException(404, "unknown exercise")
-    return FileResponse(render_guide(exercise_id), media_type="audio/wav")
+@router.get("/singer/demo/{gender}")
+def singer_demo(gender: str) -> FileResponse:
+    """Hear a demo voice. These voices belong to nobody."""
+    from ..services.singer import DEMO_VOICES
+    from ..services.singer.engine import demo_voice
+    if gender not in DEMO_VOICES or not demo_voice(gender).exists():
+        raise HTTPException(404, "demo voice not available")
+    return FileResponse(demo_voice(gender), media_type="audio/wav")
 
 
 @router.post("/recordings/{asset_id}/qa")
@@ -150,22 +105,9 @@ def recording_qa(asset_id: str) -> dict:
     return qa_take(Path(asset.original_path))
 
 
-@router.post("/recordings/{asset_id}/range-test")
-def recording_range(asset_id: str) -> dict:
-    """Detect the singer's comfortable range from a recorded scale."""
-    from ..services.voice_wizard import detect_range
-    asset = asset_repo.get_asset(asset_id)
-    if asset is None or asset.asset_type != "voice_recording":
-        raise HTTPException(404, "voice recording not found")
-    result = detect_range(Path(asset.original_path))
-    if "error" in result:
-        raise HTTPException(422, result["error"])
-    return result
-
-
 @router.get("/profiles/{profile_id}/confidence")
 def profile_confidence(profile_id: str) -> dict:
-    """Honest expectation tags computed from the profile's training material."""
+    """What this voice's recordings are good for."""
     from ..services.audio_io import AudioReadError, read_audio
     from ..services.voice_wizard import profile_confidence as conf
     profile = voice_profiles.get_profile(profile_id)
@@ -214,152 +156,36 @@ from pydantic import BaseModel
 
 
 class VoiceTestRequest(BaseModel):
-    text: str = "This is my studio voice. One two three, let's sing something beautiful."
-    mode: str = "speak"    # "speak" (XTTS sentence) | "sing" (SVS + RVC)
+    language: str = "en"
 
 
 @router.post("/profiles/{profile_id}/test")
 def test_voice(profile_id: str, req: VoiceTestRequest) -> FileResponse:
-    """Synthesize a short test in this voice. mode 'speak': XTTS sentence
-    through the clone chain. mode 'sing': a DiffSinger voicebank SINGS a
-    phrase and the trained RVC model converts it to this voice — exactly
-    the production singing chain, one click from the Voices screen."""
+    """Sing one line in this voice, with the engine that sings the songs."""
+    from ..services import singer
+    from ..services.singer.engine import SingerError, sing_test_line
+    from ..services.singer.reference import build_reference, recordings_of
     profile = voice_profiles.get_profile(profile_id)
     if profile is None:
         raise HTTPException(404, "voice profile not found")
     if not profile.consent_confirmed:
         raise HTTPException(403, "profile has no confirmed consent")
-
-    if req.mode == "sing":
-        from ..services import svs_engine
-        from ..services.rvc_convert import rvc_model_ready
-        from ..services.vocal_clone import rvc_convert_segments
-        from ..services.vocal_engine import VocalRenderResult
-        bank = svs_engine.default_bank()
-        if bank is None:
-            raise HTTPException(422, "no SVS voicebank installed — drop one "
-                                "into voices/svs/ first")
-        out = svs_engine.preview_bank(
-            bank.dir.name, text="la la la la la")
-        if out is None:
-            raise HTTPException(422, "the voicebank could not sing the "
-                                "test phrase")
-        rvc_used = False
-        if rvc_model_ready(profile):
-            from ..services.audio_io import read_audio, write_wav
-            data, rate = read_audio(out)
-            res = VocalRenderResult(stem_path=None)
-            conv = rvc_convert_segments([(0, data[:, 0])], profile, res)
-            if conv is not None:
-                cfg = get_config()
-                out = cfg.analysis_cache_dir / "svs" \
-                    / f"singtest_{profile_id[:8]}.wav"
-                write_wav(out, conv[0][1][:, None], rate)
-                rvc_used = True
-        return FileResponse(out, media_type="audio/wav",
-                            filename="voice_sing_test.wav",
-                            headers={"X-RVC-Applied": str(rvc_used)})
-    from ..services.vocal_clone import (CloneSingingEngine, _tts_line,
-                                        clone_engine_available)
-    if not clone_engine_available():
-        raise HTTPException(503, "The AI voice engine (XTTS) is not installed "
-                            "in this build. Your recordings and profile are "
-                            "saved — install the optional voice add-on to "
-                            "enable cloning and singing previews.")
-    engine = CloneSingingEngine(profile)
-    refs = engine._speaker_wavs()
-    if not refs:
-        raise HTTPException(422, "profile has no usable source recordings")
+    if not singer.available():
+        raise HTTPException(503, "the singing voice is not installed; your "
+                            "recordings are kept")
     try:
-        audio, rate, _ = _tts_line(req.text.strip()[:300], refs, "en")
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(500, f"synthesis failed: {e}")
-
-    from ..services.audio_io import write_wav
-    cfg = get_config()
-    out = cfg.analysis_cache_dir / "tts" / f"preview_{profile_id}.wav"
-    write_wav(out, audio[:, None] if audio.ndim == 1 else audio, rate)
-
-    from ..services.rvc_convert import convert_stem, rvc_model_ready
-    rvc_used = False
-    if rvc_model_ready(profile):
-        rvc_out = out.with_name(out.stem + "_rvc.wav")
-        # spoken test sentence — keep natural speech pitch
-        if not convert_stem(out, rvc_out, profile, autotune=False) and rvc_out.exists():
-            out = rvc_out
-            rvc_used = True
+        out = sing_test_line(build_reference(recordings_of(profile)),
+                             req.language)
+    except (SingerError, RuntimeError) as e:
+        raise HTTPException(422, str(e))
     return FileResponse(out, media_type="audio/wav",
-                        filename=f"voice_test{'_rvc' if rvc_used else ''}.wav",
-                        headers={"X-RVC-Applied": str(rvc_used)})
-
-
-@router.post("/profiles/{profile_id}/train")
-def start_training(profile_id: str, tier: str = "full") -> dict:
-    """Launch async RVC training for this voice (detached process). One at a
-    time; progress shows in the profile badge. tier: 'quick' (~60 epochs,
-    keeps CPU/MPS machines practical) or 'full' (200 epochs)."""
-    import subprocess
-
-    from ..services.voice_wizard import TIER_EPOCHS
-    if tier not in TIER_EPOCHS:
-        raise HTTPException(422, f"tier must be one of {list(TIER_EPOCHS)}")
-
-    from ..services.rvc_convert import (_applio_dir, _applio_python,
-                                        rvc_available, training_status)
-    profile = voice_profiles.get_profile(profile_id)
-    if profile is None:
-        raise HTTPException(404, "voice profile not found")
-    if not profile.consent_confirmed:
-        raise HTTPException(403, "profile has no confirmed consent")
-    if not rvc_available():
-        raise HTTPException(503, "training stack not installed (tools/Applio)")
-    status = training_status(profile)
-    if status["ready"] and status["stage"] == "complete":
-        return {"started": False, "message": "this voice is already trained"}
-    for other in voice_profiles.list_profiles():
-        if training_status(other)["training_active"]:
-            raise HTTPException(409, f"another voice ({other.name!r}) is "
-                                     "training — the GPU handles one at a time")
-
-    script = get_config().root / "tools" / "train_rvc.py"
-    log_dir = get_config().root / "tools"
-    # CREATE_NO_WINDOW: no console window pops up — progress is available in
-    # the app via GET /voice/training-log instead
-    creationflags = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | NEW_PROCESS_GROUP
-    with open(log_dir / "rvc-training-stdout.log", "ab") as out, \
-         open(log_dir / "rvc-training-stderr.log", "ab") as err:
-        subprocess.Popen([str(_applio_python()), str(script), profile_id,
-                          str(TIER_EPOCHS[tier])],
-                         cwd=str(_applio_dir()), stdout=out, stderr=err,
-                         creationflags=creationflags)
-    return {"started": True, "tier": tier, "epochs": TIER_EPOCHS[tier],
-            "message": f"{tier} training of {profile.name!r} started "
-                       f"({TIER_EPOCHS[tier]} epochs) — it runs in the "
-                       "background; the badge shows progress and renders "
-                       "improve as checkpoints land"}
-
-
-@router.get("/training-log")
-def training_log(lines: int = 200) -> dict:
-    """Tail of the RVC training logs — shown on demand in the UI instead of
-    a console window."""
-    root = get_config().root / "tools"
-    out: list[str] = []
-    for name in ("rvc-training.log", "rvc-training-stderr.log"):
-        p = root / name
-        if p.exists():
-            tail = p.read_text(encoding="utf-8",
-                               errors="replace").splitlines()[-lines:]
-            if tail:
-                out.append(f"── {name} ──")
-                out.extend(tail)
-    return {"lines": out[-lines * 2:]}
+                        filename="voice_test.wav")
 
 
 @router.get("/profiles/{profile_id}/export")
 def export_voice(profile_id: str):
-    """Portable voice bundle: profile + consent + source recordings + trained
-    RVC weights in one zip — importable on any mITyStudio."""
+    """Portable voice bundle: profile + consent + source recordings
+    in one zip — importable on any mITyStudio."""
     from fastapi.responses import FileResponse
 
     from ..services import bundles
@@ -384,14 +210,6 @@ async def import_voice(file: UploadFile) -> dict:
         raise HTTPException(422, str(e))
     finally:
         tmp.unlink(missing_ok=True)
-
-
-@router.get("/rvc-status")
-def rvc_status() -> dict:
-    """Training/readiness of the per-voice RVC fidelity models."""
-    from ..services.rvc_convert import rvc_available, training_status
-    return {"rvc_installed": rvc_available(),
-            "models": [training_status(p) for p in voice_profiles.list_profiles()]}
 
 
 @router.delete("/profiles/{profile_id}")

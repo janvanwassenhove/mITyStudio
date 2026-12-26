@@ -1,27 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Download, Dumbbell, Ellipsis, Mic, PackageOpen, Play, ScanFace, Wand2 } from 'lucide-vue-next'
-import { api, getHealth } from '../api/client'
+import { Ellipsis, Mic, PackageOpen, Play, ScanFace, Wand2 } from 'lucide-vue-next'
+import { api } from '../api/client'
 import type { Asset, VoiceProfile } from '../api/types'
+import SingerCard from '../components/SingerCard.vue'
 import VoiceWizard from '../components/VoiceWizard.vue'
 import FaceIdPanel from '../components/FaceIdPanel.vue'
 import ContextMenu from '../components/ContextMenu.vue'
 import { confirmAction } from '../composables/confirm'
 import { runCountdown } from '../composables/countdown'
 import { useMenu } from '../composables/menu'
+import { useSinger } from '../composables/singer'
+import { currentLocale } from '../i18n'
 
 const { t } = useI18n()
 const { menu, openMenu } = useMenu()
-const canSing = computed(() => !!svs.value?.banks.length)
-
-/** Without a voicebank a voice can still be heard speaking. */
-const listenMode = computed(() => (canSing.value ? 'sing' : 'speak'))
+const { status: singer } = useSinger()
 
 function profileMenu(e: MouseEvent, p: VoiceProfile) {
   openMenu(e, [
-    ...(canSing.value && cloneAvailable.value
-      ? [{ label: t('voices.testVoice'), action: () => void testVoice(p, 'speak') }] : []),
     { label: t('voices.showRecordings'), action: () => toggleProfile(p.id) },
     { label: t('voices.exportVoice'), action: () => exportVoice(p) },
     { label: t('voices.deleteTip'), danger: true, action: () => void deleteProfile(p) },
@@ -96,110 +94,6 @@ async function identifyMe() {
 const error = ref('')
 const showWizard = ref(false)
 
-// Whether the heavyweight AI voice-cloning engine (XTTS/torch) is present.
-// The desktop bundle omits it by default, so we explain rather than hard-fail.
-const cloneAvailable = ref(true)
-async function loadHealth() {
-  try {
-    const h = await getHealth()
-    cloneAvailable.value = h.capabilities.voice_clone !== false
-  } catch { /* keep optimistic; the test call will surface any real error */ }
-}
-
-// --- on-demand voice-engine install (installs torch + XTTS into the backend
-//     venv, matched to the GPU) --------------------------------------------
-interface EngineStatus {
-  installed: boolean; installing: boolean; returncode: number | null; log: string[]
-}
-const engineInstalling = ref(false)
-const engineLog = ref<string[]>([])
-const engineMsg = ref('')
-let engineTimer: ReturnType<typeof setInterval> | null = null
-
-async function pollEngine() {
-  try {
-    const s = await api.get<EngineStatus>('/voice/engine/status?log_lines=80')
-    engineLog.value = s.log
-    engineInstalling.value = s.installing
-    if (!s.installing && engineTimer) {
-      clearInterval(engineTimer); engineTimer = null
-      if (s.installed) {
-        cloneAvailable.value = true
-        engineMsg.value = t('voices.engineInstalled')
-      } else if (s.returncode) {
-        engineMsg.value = t('voices.engineInstallFailed')
-      }
-    }
-  } catch { /* backend busy during heavy install — keep polling */ }
-}
-
-async function installEngine() {
-  engineMsg.value = ''
-  try {
-    const r = await api.post<{ started: boolean; reason?: string }>('/voice/engine/install')
-    if (r.started || r.reason === 'already_installing') {
-      engineInstalling.value = true
-      if (!engineTimer) engineTimer = setInterval(pollEngine, 3000)
-      void pollEngine()
-    } else if (r.reason === 'already_installed') {
-      cloneAvailable.value = true
-    }
-  } catch (e) {
-    engineMsg.value = String(e)
-  }
-}
-
-// --- SVS (DiffSinger) singing engine: banks the user dropped in voices/svs/
-interface SvsStatus {
-  runtime_available: boolean
-  vocoder_installed: boolean
-  banks: { name: string; dir: string; phonemes: number; words: number;
-           languages?: string[] }[]
-  bank_dirs: string[]
-  problems?: Record<string, string>
-  svs_dir: string
-}
-const svs = ref<SvsStatus | null>(null)
-const vocoderBusy = ref(false)
-const svsMsg = ref('')
-const svsTestBusy = ref('')
-const svsTestUrl = ref('')
-
-async function testBank(dir: string) {
-  svsTestBusy.value = dir
-  try {
-    const res = await fetch(`/api/voice/svs/preview/${encodeURIComponent(dir)}`)
-    if (!res.ok) throw new Error((await res.json()).detail ?? res.statusText)
-    if (svsTestUrl.value) URL.revokeObjectURL(svsTestUrl.value)
-    svsTestUrl.value = URL.createObjectURL(await res.blob())
-  } catch (e) {
-    svsMsg.value = String(e)
-  } finally {
-    svsTestBusy.value = ''
-  }
-}
-
-async function loadSvs() {
-  try {
-    svs.value = await api.get<SvsStatus>('/voice/svs/status')
-  } catch { /* endpoint absent on old backends */ }
-}
-
-async function installSvsVocoder() {
-  vocoderBusy.value = true
-  svsMsg.value = ''
-  try {
-    const r = await api.post<{ installed: boolean }>('/voice/svs/install-vocoder')
-    svsMsg.value = r.installed ? '✓ ' + t('voices.svsVocoderDone')
-      : t('voices.svsVocoderFailed')
-    await loadSvs()
-  } catch (e) {
-    svsMsg.value = String(e)
-  } finally {
-    vocoderBusy.value = false
-  }
-}
-
 // Per-profile expansion: show which recordings belong to each voice.
 const expandedProfiles = ref<Set<string>>(new Set())
 function toggleProfile(id: string) {
@@ -219,7 +113,6 @@ async function wizardClosed(created: boolean) {
   showWizard.value = false
   if (created) {
     await load()
-    await loadRvcStatus()
   }
 }
 
@@ -333,74 +226,8 @@ async function load() {
 }
 
 const testingId = ref('')
-const testResults = ref<Record<string, { url: string; rvc: boolean }>>({})
-
-// --- live RVC training status (async training runs in the background) ---
-interface RvcModel {
-  profile_id: string
-  stage: string | null
-  current_epoch: number
-  total_epochs: number
-  training_active: boolean
-  ready: boolean
-}
-const rvcModels = ref<Record<string, RvcModel>>({})
-let rvcTimer: ReturnType<typeof setInterval> | null = null
-
-async function loadRvcStatus() {
-  try {
-    const r = await api.get<{ models: RvcModel[] }>('/voice/rvc-status')
-    rvcModels.value = Object.fromEntries(r.models.map((m) => [m.profile_id, m]))
-  } catch { /* backend without rvc — badges just hide */ }
-}
-
-function rvcBadge(p: VoiceProfile): { text: string; cls: string; canTrain?: boolean } | null {
-  const m = rvcModels.value[p.id]
-  if (!m) return null
-  if (m.stage === 'complete' || (m.ready && !m.training_active)) {
-    return { text: t('voices.modelReady'), cls: 'ok' }
-  }
-  if (m.stage === 'failed') return { text: t('voices.trainingFailed'), cls: 'err', canTrain: true }
-  if (m.training_active || ['preprocess', 'extract', 'train', 'index', 'preparing'].includes(m.stage ?? '')) {
-    const detail = m.stage === 'train' || m.current_epoch > 0
-      ? t('voices.epoch', { n: m.current_epoch, total: m.total_epochs })
-      : m.stage
-    return { text: `${t('voices.training')} ${detail}${m.ready ? ' ' + t('voices.checkpointInUse') : ''}`, cls: 'busy' }
-  }
-  return { text: t('voices.notTrained'), cls: 'dim', canTrain: true }
-}
-
-const anyTraining = computed(() =>
-  Object.values(rvcModels.value).some((m) => m.training_active))
-const trainMsg = ref('')
-
-async function startTraining(p: VoiceProfile) {
-  trainMsg.value = ''
-  try {
-    const r = await api.post<{ started: boolean; message: string }>(
-      `/voice/profiles/${p.id}/train`)
-    trainMsg.value = r.message
-    setTimeout(loadRvcStatus, 3000)
-  } catch (e) {
-    trainMsg.value = String(e)
-  }
-}
-
-// --- training log, on demand (no console window anymore) --------------------
-const logLines = ref<string[]>([])
-let logTimer: ReturnType<typeof setInterval> | null = null
-
-async function refreshLog() {
-  const r = await api.get<{ lines: string[] }>('/voice/training-log?lines=120')
-  logLines.value = r.lines
-}
-function toggleLog(e: Event) {
-  if (logTimer) { clearInterval(logTimer); logTimer = null }
-  if (!(e.target as HTMLDetailsElement).open) return
-  void refreshLog()
-  logTimer = setInterval(refreshLog, 5000)
-}
-onUnmounted(() => { if (logTimer) clearInterval(logTimer) })
+const testUrls = ref<Record<string, string>>({})
+const importMsg = ref('')
 
 // --- portable voice bundles ---------------------------------------------------
 function exportVoice(p: VoiceProfile) {
@@ -412,48 +239,36 @@ async function importVoice() {
   const f = voiceImportInput.value?.files?.[0]
   if (!f) return
   error.value = ''
-  trainMsg.value = t('voices.importing')
+  importMsg.value = t('voices.importing')
   try {
     const r = await api.upload<{ profile_id: string; name: string; warnings: string[] }>(
       '/voice/profiles/import', f, f.name)
-    trainMsg.value = r.warnings.length ? r.warnings.join('; ')
+    importMsg.value = r.warnings.length ? r.warnings.join('; ')
       : t('voices.imported', { name: r.name })
     await load()
-    await loadRvcStatus()
   } catch (e) {
     error.value = String(e)
-    trainMsg.value = ''
+    importMsg.value = ''
   } finally {
     if (voiceImportInput.value) voiceImportInput.value.value = ''
   }
 }
 
-onMounted(() => {
-  void loadHealth()
-  void loadRvcStatus()
-  void loadSvs()
-  rvcTimer = setInterval(loadRvcStatus, 30000)
-})
-onUnmounted(() => {
-  if (rvcTimer) clearInterval(rvcTimer)
-  if (engineTimer) clearInterval(engineTimer)
-})
-
-async function testVoice(p: VoiceProfile, mode: 'speak' | 'sing' = 'speak') {
-  testingId.value = p.id + mode
+/** One line, sung by the engine that sings the songs, in the user's language. */
+async function testVoice(p: VoiceProfile) {
+  testingId.value = p.id
   error.value = ''
   try {
     const res = await fetch(`/api/voice/profiles/${p.id}/test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify({ language: currentLocale() }),
     })
     if (!res.ok) throw new Error((await res.json()).detail ?? res.statusText)
-    const rvc = res.headers.get('X-RVC-Applied') === 'True'
-    const blob = await res.blob()
-    testResults.value[p.id] = { url: URL.createObjectURL(blob), rvc }
+    if (testUrls.value[p.id]) URL.revokeObjectURL(testUrls.value[p.id])
+    testUrls.value[p.id] = URL.createObjectURL(await res.blob())
   } catch (e) {
-    error.value = String(e)
+    error.value = String(e instanceof Error ? e.message : e)
   } finally {
     testingId.value = ''
   }
@@ -481,39 +296,24 @@ onMounted(load)
         <Wand2 class="icon" :size="17" aria-hidden="true" /> {{ t('voices.newVoice') }}</button>
     </header>
     <p v-if="error" class="err-box" role="alert">{{ error }}</p>
-    <p v-if="trainMsg" class="note" role="status">{{ trainMsg }}</p>
+    <p v-if="importMsg" class="note" role="status">{{ importMsg }}</p>
 
-    <div v-if="!cloneAvailable" class="warn-box engine">
-      <strong>{{ t('voices.engineMissingTitle') }}</strong>
-      <span class="note">{{ t('voices.engineMissingBody') }}</span>
-      <button :disabled="engineInstalling" @click="installEngine">
-        <Download class="icon" :size="15" aria-hidden="true" />
-        {{ engineInstalling ? t('voices.engineInstalling') : t('voices.engineInstall') }}</button>
-      <pre v-if="engineInstalling && engineLog.length" class="log">{{ engineLog.join('\n') }}</pre>
-    </div>
-    <p v-if="engineMsg" class="note" role="status">{{ engineMsg }}</p>
+    <SingerCard />
 
     <section v-for="p in profiles" :key="p.id" class="panel voice">
       <div class="line">
         <div class="who">
           <h2>{{ p.name }}</h2>
-          <span v-if="rvcBadge(p)" class="badge" :class="rvcBadge(p)!.cls">{{ rvcBadge(p)!.text }}</span>
         </div>
-        <button :disabled="testingId.startsWith(p.id) || (!canSing && !cloneAvailable)" @click="testVoice(p, listenMode)">
+        <button v-if="singer?.installed" :disabled="!!testingId" @click="testVoice(p)">
           <Play class="icon" :size="15" aria-hidden="true" />
-          {{ testingId.startsWith(p.id) ? t('voices.synthesizing') : t('voices.listen') }}</button>
-        <button v-if="rvcBadge(p)?.canTrain" class="primary" :disabled="anyTraining"
-                :title="anyTraining ? t('voices.oneAtATime') : t('voices.trainTip')" @click="startTraining(p)">
-          <Dumbbell class="icon" :size="15" aria-hidden="true" /> {{ t('voices.startTraining') }}</button>
+          {{ testingId === p.id ? t('voices.synthesizing') : t('voices.listen') }}</button>
         <button class="icon-btn" aria-haspopup="menu" :aria-label="t('ctx.more', { name: p.name })"
                 :title="t('ctx.more', { name: p.name })" @click="profileMenu($event, p)">
           <Ellipsis :size="18" aria-hidden="true" /></button>
       </div>
-      <p v-if="rvcBadge(p)?.canTrain" class="note">{{ t('voices.trainWhy') }}</p>
-      <div v-if="testResults[p.id]">
-        <audio controls autoplay :src="testResults[p.id].url" />
-        <p class="note">{{ testResults[p.id].rvc ? t('voices.rvcApplied') : t('voices.zeroShot') }}</p>
-      </div>
+      <p v-if="testingId === p.id" class="note" role="status">{{ t('voices.testWait') }}</p>
+      <audio v-if="testUrls[p.id]" controls autoplay :src="testUrls[p.id]" />
       <p v-if="p.usage_restrictions" class="note">{{ t('voices.restrictions') }}: {{ p.usage_restrictions }}</p>
       <div v-if="expandedProfiles.has(p.id)" class="recs">
         <div v-for="r in profileRecordings(p)" :key="r.id">
@@ -530,6 +330,15 @@ onMounted(load)
       </details>
     </section>
     <p v-if="!profiles.length" class="panel empty note">{{ t('voices.empty') }}</p>
+
+    <section v-if="singer?.installed" class="panel voice">
+      <h2>{{ t('voices.demoTitle') }}</h2>
+      <p class="note">{{ t('voices.demoAbout') }}</p>
+      <div v-for="g in ['female', 'male']" :key="g" class="line">
+        <span class="demo">{{ t(`voices.demo.${g}`) }}</span>
+        <audio controls preload="none" :aria-label="t(`voices.demo.${g}`)" :src="`/api/voice/singer/demo/${g}`" />
+      </div>
+    </section>
 
     <h2 class="more">{{ t('voices.more') }}</h2>
     <details class="panel" :open="showRecordings" @toggle="showRecordings = ($event.target as HTMLDetailsElement).open">
@@ -564,28 +373,6 @@ onMounted(load)
       <p v-if="!recordings.length" class="note">{{ t('voices.noRecordings') }}</p>
     </details>
 
-    <details v-if="svs" class="panel">
-      <summary>{{ t('voices.svsTitle') }} ({{ svs.banks.length }})</summary>
-      <p class="note">{{ t('voices.svsBlurb') }}</p>
-      <ol v-if="!canSing || !svs.vocoder_installed" class="note">
-        <li>{{ t('voices.svsStep1') }} <code>voices/svs/</code></li>
-        <li>{{ t('voices.svsStep2') }}
-          <button :disabled="vocoderBusy || svs.vocoder_installed" @click="installSvsVocoder">
-            {{ svs.vocoder_installed ? t('voices.svsVocoderOk') : vocoderBusy ? t('voices.importing') : t('voices.svsVocoderInstall') }}</button></li>
-      </ol>
-      <audio v-if="svsTestUrl" :src="svsTestUrl" controls autoplay />
-      <ul v-if="canSing" class="banks">
-        <li v-for="b in svs.banks" :key="b.dir">
-          <button class="icon-btn" :disabled="!!svsTestBusy" :aria-label="t('voices.listenTo', { name: b.name })"
-                  :title="t('voices.listenTo', { name: b.name })" @click="testBank(b.dir)"><Play :size="15" aria-hidden="true" /></button>
-          {{ b.name }} <span class="dim small">{{ svsTestBusy === b.dir ? t('voices.synthesizing') : b.languages?.join(', ') }}</span>
-        </li>
-      </ul>
-      <p v-if="canSing" class="note">{{ t('voices.svsPickHint') }}</p>
-      <p v-for="(reason, dir) in svs.problems" :key="dir" class="warn-box">{{ t('voices.svsProblem', { dir, reason }) }}</p>
-      <p v-if="svsMsg" class="note" role="status">{{ svsMsg }}</p>
-    </details>
-
     <details class="panel">
       <summary>{{ t('voices.face.title') }}</summary>
       <p class="note">{{ t('voices.face.about') }}</p>
@@ -600,10 +387,6 @@ onMounted(load)
       </div>
     </details>
 
-    <details class="panel" @toggle="toggleLog">
-      <summary>{{ t('voices.trainingLog') }}</summary>
-      <pre class="log">{{ logLines.join('\n') || t('voices.noLog') }}</pre>
-    </details>
     <div>
       <input ref="voiceImportInput" type="file" accept=".zip" hidden @change="importVoice" />
       <button :title="t('voices.importTip')" @click="voiceImportInput?.click()">
@@ -627,18 +410,14 @@ h2 { margin: 0; font-size: var(--font-lg); }
 .line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .who { flex: 1; min-width: 200px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 audio { height: 34px; flex: 1; min-width: 240px; width: 100%; }
-.badge { font-size: var(--font-xs); padding: 2px 10px; border-radius: 12px; border: 1px solid currentColor; }
-.badge.ok { color: var(--ok); } .badge.busy { color: var(--warn); } .badge.err, .err-text { color: var(--err); } .badge.dim { color: var(--text-dim); }
+.demo { min-width: 160px; }
+.err-text { color: var(--err); }
 details.panel { padding: 8px 18px; }
 details.panel[open] { padding-bottom: 16px; }
 details.panel > summary { font-size: var(--font-md); color: var(--text); }
 details.panel > *:not(summary) { margin: 8px 0; }
-.engine { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .recs, .profile-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--bg); border-radius: var(--radius-md); }
 .rec-item { padding: 8px 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
 .consent { display: flex; gap: 8px; align-items: flex-start; font-size: var(--font-sm); }
-.banks { list-style: none; padding: 0; max-height: 280px; overflow-y: auto; }
-.banks li { display: flex; gap: 8px; align-items: center; }
-.log { font-size: var(--font-xs); background: var(--bg); border-radius: var(--radius-md); padding: 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; width: 100%; }
 .rec { background: var(--err-fill); border-color: var(--err); color: #fff; }
 </style>

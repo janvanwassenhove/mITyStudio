@@ -1,9 +1,9 @@
 """Lyrics-language resolution — the root cause of unintelligible vocals.
 
 `LyricsDocument.language` defaulted to "en" and nothing ever set it for
-lyrics the user typed or imported, so XTTS pronounced Dutch/German words
-with English phonetics and DiffSinger banks were asked for the wrong
-phoneme dictionary. These tests pin the fix: detect rather than assume.
+lyrics the user typed or imported, so Dutch and German words were sung
+with English sounds.
+These tests pin the fix: detect rather than assume.
 """
 from __future__ import annotations
 
@@ -59,24 +59,3 @@ def test_rewrite_lyrics_stores_the_language_it_detected(client, workspace):
         ChatOperation(op_type="rewrite_lyrics", params={
             "section": "Verse", "lines": ["la la la"], "language": "de"})])
     assert p2.lyrics.language == "de"
-
-
-def test_engines_resolve_language_instead_of_assuming_english():
-    """Both singing engines must go through the resolver — a regression here
-    silently reintroduces English phonetics on foreign lyrics."""
-    import inspect
-    from app.services import svs_engine, vocal_clone
-    for mod in (vocal_clone, svs_engine):
-        src = inspect.getsource(mod)
-        assert "resolve_lyrics_language(project)" in src, mod.__name__
-        assert '(project.lyrics.language or "en")' not in src, mod.__name__
-
-
-def test_bank_language_mismatch_is_warned_not_silently_mangled():
-    """A voicebank that cannot sing the lyrics' language must say so — the
-    old behaviour fell through to the word-less formant engine."""
-    import inspect
-    from app.services import vocal_engine
-    src = inspect.getsource(vocal_engine.render_vocal_stems)
-    assert "does not sing" in src
-    assert "select your own voice profile" in src

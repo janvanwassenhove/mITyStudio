@@ -1,100 +1,67 @@
-# Singing quality: where it comes from and the road to "ElevenLabs-class"
+# The singing voice
 
-## The honest physics of the problem
+One engine sings everything (`apps/studio-api/app/services/singer/`). It
+replaced the speech-stretching, DiffSinger and RVC engines in December 2026,
+after a blind listening test: five versions of the same Dutch line, and the
+new one was chosen.
 
-The vocal chain is: **source singing → timbre conversion (RVC)**.
+## How a line is sung
 
-RVC (the trained per-voice model) is already strong — it faithfully transfers
-the *timbre* of Elke/limme onto whatever it is fed. What it cannot fix is the
-**source**: if the input phonation is robotic, the output is a robotic voice
-that *sounds like* the right person.
+1. **Phrases** (`engine.py`). The vocal track is cut into phrases of at most
+   20 seconds; a rest longer than 2.5 seconds starts a new one. Each syllable
+   gets its note.
+2. **Singing** (`worker/sing.py`). LAION's MIDI singing model, built on
+   ACE-Step 1.5, sings the words on the notes. The melody goes in as a piano
+   guide.
+3. **Listening** (`takes.py`). Each phrase is sung at least twice. Whisper
+   writes down what it hears and the pitch is measured; the take with the
+   fewest wrong words wins, then the one closest to the melody. When no take is
+   good enough, two more are sung.
+4. **The voice**. SoulX-Singer gives the winning take the chosen voice, from
+   twelve seconds of that person (`reference.py`), or of a demo voice.
+5. **Placing**. Phrases are kept on disk by content. Changing one line sings
+   one phrase again; a repeated chorus is sung once.
 
-Today's source is XTTS **speech**, time-stretched and pitch-mapped onto the
-melody (WORLD vocoder). Speech stretched onto sung notes has three inherent
-artifacts: slow-motion vowels on sustained notes, TTS speech prosody (no
-breath support, no sung vowel color), and pitch pushed far from the spoken
-register. That is the ceiling the current sound is hitting — not a bug, a
-technique limit. Even ElevenLabs does not offer singing TTS; the products
-that reach "AI cover" quality all use **real human singing as the source**.
+The worker is a separate process in its own Python environment: it needs other
+package versions than the app, and its memory is only free once it ends.
 
-## Quality ladder
+## What was measured
 
-### T0 — correctness (DONE)
-- Silent-stem bug fixed (RVC collapsed sparse timelines; now converts dense
-  line audio), silence-guard, vocal engine versioning, per-language
-  syllabification (EN/NL/FR/DE), XTTS language passthrough.
+RTX 3050 Laptop, 8 GB:
 
-### T1 — Sing it yourself → your AI voice (DONE, highest quality available)
-Record a take onto the vocal lane (🎙 in the transport or Track tab; the
-**Karaoke view is the guide** — lyrics + timing on screen). Takes on a track
-with a voice profile are now **automatically RVC-converted to that voice**
-at render. Real human phonation + trained timbre = the same pipeline behind
-convincing "AI covers", and by far the closest thing to ElevenLabs quality
-that runs locally. Practical recipe:
-1. Give the melody a listen (▶), open Lyrics → Karaoke.
-2. Record the take while singing along (any voice — pitch/timing matter,
-   timbre does not).
-3. Press ▶ — the take renders through the trained model of the selected
-   profile.
+| What | Result |
+|---|---|
+| Unseen Dutch, German and English lines, four phrases | no wrong words according to Whisper |
+| Distance to the melody | 12 to 45 cents |
+| Loading, per render | about 90 seconds |
+| Singing, per take of about 12 seconds | about 20 seconds |
 
-### T2 — synthetic singing naturalness (LARGELY DONE)
-For the fully-automatic path (no user singing):
-1. **Sustain looping** (DONE): sustained notes keep onset/coda at natural
-   speech rate and ping-pong-loop the vowel core with jitter — no more
-   slow-motion vowels. Measured: clone pitch error 81.6 → 48.8 cents,
-   frames-on-pitch 43% → 50%.
-2. **Consonant-anchored alignment** (DONE, part of 1).
-3. **Breaths** (DONE): soft inhale before each phrase with room for one.
-   Phrase-level dynamics/velocity mapping still open.
-4. **Backing-vocal harmony** (DONE): backing vocals sing a diatonic third
-   above the lead at lower velocity instead of a unison double.
-5. **Delivery styles** (DONE): sing / soft (airy, breathy) / powerful
-   (belted, deep vibrato) / rap — per track, in Add Track and the Track tab.
-6. **NEXT — RVC pitch fidelity**: validation shows the RVC stage now adds
-   pitch noise (clone 48.8 cents → clone+rvc ~115). Tune f0 handling
-   (f0_method/protect, or post-RVC pitch correction toward the melody).
-7. Also open: robustness fixes shipped alongside — LLM lyric sheets split
-   across sections automatically, singing falls back to sequential matching
-   when lyric sections don't line up with melodies, chat auto-sings any
-   vocal track whose lyric sections lack a melody.
+Whisper and a pitch meter do not hear everything. An earlier change scored
+better on words and was rightly called worse by a listener. Compare versions by
+ear, blind, on the same line, before replacing anything.
 
-### T3 — true singing synthesis as source (the real jump)
-Integrate a dedicated SVS engine (e.g. **DiffSinger via OpenUtau**) as an
-alternative `SingingVoiceEngine`: it *sings* natively from notes + phonemes
-(correct sung vowels, breath, vibrato), then RVC converts to the user's
-timbre. Caveats to scope first: voicebank availability per language (EN
-bases exist; NL/FR/DE are thinner), phonemizers per language, license per
-voicebank, GPU load. This is the tier that makes the *automatic* path sound
-genuinely human.
+## Rules that follow from it
 
-### T4 — optional cloud engine
-A commercial singing/voice API behind the same engine interface, for users
-who accept non-local processing. Off by default (local-first principle).
+- **Leave memory free on the card** (2.3 GB). When it is full Windows moves
+  data to ordinary memory without saying so and everything takes several times
+  as long.
+- **Never hide a failure behind another engine.** Without the singing voice
+  nothing is sung and the app says why.
+- **The lyrics' language matters**: Dutch, English, French and German. It is
+  detected from the text when nobody set it.
+- **Write for a singer**: 5 to 12 syllables per line, numbers written out, a
+  rest between lines. The chat planner is told the same.
 
-## The recording wizard's role
-The wizard exists to make **RVC training material** better: 10+ minutes,
-all vowels, both registers, dynamics (that's why the minutes meter and the
-vowel/siren/head-voice exercises exist). Better training data → better
-timbre transfer in every tier above. It does not change the source-singing
-problem — that's T1/T3.
+## Checking it
 
-## Languages
-- XTTS speaks EN/NL/FR/DE (and more); `lyrics.language` flows through.
-- Syllabification is language-aware (`lyric_text.py`, accented vowels).
-- Validation (below) runs per language: `validate_singing.py <profile> nl`.
+`tests/test_singer.py` covers everything around the model with a stand-in
+singer. The model itself is checked by installing it and listening: the
+installation ends with both demo voices singing a line, and every voice has a
+"Hear it sing" button. `analysis-cache/singer/worker.log` in the workspace shows
+time and memory per step.
 
-## How we test and validate
-1. **Objective metrics** — `tools/validate_singing.py` renders a fixed
-   phrase through every engine (formant / clone / clone+RVC) and reports:
-   `voiced_ratio` (catches silent/dead output), `median_cents_error` +
-   `within_50_cents` vs the target melody (pitch correctness),
-   `spectral_flatness` (buzziness), levels, render time. Results append to
-   `tools/singing-validation.jsonl` so changes are comparable over time.
-   Run it after every vocal-pipeline change; regressions in voiced_ratio or
-   pitch accuracy are a hard stop.
-2. **Unit gates** — `tests/test_singing_metrics.py` keeps the metrics
-   honest; the pipeline tests (silence guard, dense RVC) keep correctness.
-3. **Listening protocol** — metrics rank, ears decide: for each change,
-   listen to the 3 validation WAVs (analysis-cache/validation/) and score
-   1–5 for naturalness/intelligibility/identity; note the score in the
-   jsonl entry. Same phrases every time, per language.
+## Models and licences
+
+ACE-Step 1.5 (MIT), LAION's MIDI singing weights and 25 Hz tokenizer
+(Apache-2.0), SoulX-Singer (Apache-2.0), Whisper (MIT). `models.json` pins every
+file to a revision and a checksum.

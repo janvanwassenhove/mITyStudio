@@ -11,7 +11,7 @@ const { t } = useI18n()
 const ai = useAiStore()
 const checks = ref<AiCheck[]>([])
 const error = ref('')
-const VOICES = ['singing', 'voice_clone', 'voice_training', 'face']
+const VOICES = ['singing', 'face']
 
 async function load() {
   error.value = ''

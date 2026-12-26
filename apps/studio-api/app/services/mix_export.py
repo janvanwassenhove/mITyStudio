@@ -58,8 +58,10 @@ def list_jobs(project_id: str) -> list[ExportJob]:
     return jobs
 
 
-def ensure_stems(project: SongProject, job: ExportJob) -> None:
-    """Render missing/stale stems where safe; collect warnings/errors."""
+def ensure_stems(project: SongProject, job: ExportJob,
+                 vocals: bool = True) -> bool:
+    """Render missing/stale stems where safe; collect warnings/errors.
+    Returns whether there is still something to sing (vocals=False)."""
     cfg = get_config()
 
     def stale(track, stem_type) -> bool:
@@ -68,19 +70,6 @@ def ensure_stems(project: SongProject, job: ExportJob) -> None:
         if stem is None:
             return True
         if not (cfg.root / stem.path).exists():
-            return True
-        if stem_type == "vocal":
-            fp = vocal_engine.vocal_fingerprint(project, track)
-            if stem.source_fingerprint == fp:
-                return False
-            # engine-tier guard: a backend without the voice stack must not
-            # treat a better backend's content-fresh stem as stale (it would
-            # overwrite sung words with fallback sounds)
-            profile = vocal_engine.resolve_profile(track)
-            if (stem.engine_tier > vocal_engine.available_engine_tier(profile)
-                    and stem.content_fingerprint
-                    == vocal_engine.vocal_content_fingerprint(project, track)):
-                return False
             return True
         return stem.source_fingerprint != track_fingerprint(project, track)
 
@@ -99,11 +88,18 @@ def ensure_stems(project: SongProject, job: ExportJob) -> None:
         job.warnings.extend(r["warnings"])
         job.errors.extend(r["errors"])
 
-    if any(stale(t, "vocal") for t in project.tracks
-           if t.track_type in ("lead_vocal", "backing_vocal")):
-        r = vocal_engine.render_vocal_stems(project)
-        job.warnings.extend(r["warnings"])
-        job.errors.extend(r["errors"])
+    singers = [t for t in project.tracks
+               if t.track_type in ("lead_vocal", "backing_vocal")]
+    if not singers:
+        return False
+    if not vocals and any(vocal_engine.needs_render(project, t)
+                          for t in singers):
+        return True
+    # also when there is nothing to sing: it says why, and times the words
+    r = vocal_engine.render_vocal_stems(project)
+    job.warnings.extend(r["warnings"])
+    job.errors.extend(r["errors"])
+    return False
 
 
 def mixdown(project: SongProject, job: ExportJob) -> np.ndarray:
@@ -253,7 +249,7 @@ def export_mix(project: SongProject, formats: list[str],
             job.errors.append("no output files were produced")
         project.render_status = "exported"
         if save_project:
-            project_repo.save_project(project)
+            project_repo.save_stems(project)
     except MixdownError as e:
         job.status = "failed"
         job.errors.append(str(e))

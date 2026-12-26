@@ -25,80 +25,39 @@
    third-party voice requires that person's consent recorded in
    `consent_notes` / `usage_restrictions`.
 
-## SingingVoiceEngine contract (Phase 23 adapter interface)
+## Who sings a track
 
-`app/services/vocal_engine.py` defines the interface every engine must obey:
+`app/services/vocal_engine.py`, in this order:
 
-```
-render(project: SongProject, track: Track, out_path: Path) -> VocalRenderResult
-  # inputs available on the objects: voice_profile_id, lyrics (with syllables
-  # on note events), melody notes, bpm, key, expression via track effects
-  # outputs: WAV stem at out_path, lyrics alignment (line/word timings),
-  # render_log, warnings
-```
+1. the voice profile chosen on the track (`voice_profile_id`);
+2. the demo voice chosen on the track (`demo_voice`: `female` or `male`);
+3. the first profile with consent and recordings;
+4. the female demo voice.
 
-Registration point: `get_engine(name)` — real engines are added there.
-Requirements for a real engine adapter:
+Demo voices are the singing model's own voice, recorded once during
+installation so that they stay the same singer. They belong to nobody and need
+no consent.
 
-- must receive a voice profile with `consent_confirmed=true`, else refuse
-- must produce the same alignment schema (see below) so karaoke keeps working
-- must never write outside `stems/{project_id}/`
-- the **mock engine stays available as fallback** when the real engine or its
-  dependencies are missing
+Consent is checked again when a stem is sung, not only when a profile is made.
+Without the singing voice nothing is sung: an existing stem stays, and the
+result says what to install. There is no synthetic fallback; sounds without
+words helped nobody.
 
-### The singing pipeline (current best setup)
+### What a recording needs
 
-For fluent, on-pitch vocals every stage matters:
-
-1. **Vocal melody generation** (`generate_vocal_melody`): exactly **one note
-   per syllable**, phrased per lyric line with breaths between lines, contour
-   arcs resolving to chord tones. Rap mode: tight 1-3 pitch flow, rhythm-led.
-2. **Neural voice cloning** (XTTS-v2): each lyric line is spoken in the
-   voice cloned from ALL of the profile's source recordings (multi-reference
-   improves fidelity). Lines are cached.
-3. **WORLD-vocoder singing resynthesis** (the speech-to-singing research
-   technique, via pyworld): the whole spoken line is decomposed into
-   pitch / spectral envelope / aperiodicity; frames are time-warped so each
-   syllable spans exactly its note (energy-valley segmentation); the line is
-   resynthesized with one CONTINUOUS musical pitch curve — 70 ms portamento
-   between notes with slight overshoot, delayed vibrato on long notes
-   (5.3 Hz), phrase-end falls, human micro-drift — and an automatic octave
-   fold keeps the melody in the voice's comfortable register. The spectral
-   envelope (the voice's identity/formants) is never modified. Consonants
-   stay unvoiced/natural. Rap keeps the natural speech pitch, only
-   rhythm-warped. Granular fallback if pyworld is unavailable.
-4. Vocal stems are normalized to sit on top of the mix; autotune/reverb etc.
-   can be added as track effects.
-
-Recording tips for best cloning: 10–30 s of clean, dry, single-speaker audio
-(no music underneath), normal speaking or sustained singing, in the language
-of the lyrics.
-
-### Going further (upgrade ladder)
-
-- **RVC voice conversion** (train a per-voice model, ~10 min of recordings,
-  GPU): convert a well-sung base vocal into the target voice — best timbre
-  fidelity. Fits behind `SingingVoiceEngine` as a post-processor.
-- **DiffSinger-class SVS**: true singing synthesis (phoneme+pitch score in,
-  singing out) — highest ceiling, heaviest integration.
-
-### Engines
-
-- **MockSingingVoiceEngine (formant)** — default. Formant-synthesized vowels
-  from lyric syllables with vibrato and consonant bursts. Clearly synthetic.
-- **RecordingVoiceEngine (AI voice from your recording)** — used automatically
-  when the vocal track has a **consented voice profile** with source
-  recordings: a voiced segment of the recording is pitch-shifted to every
-  melody note, so the vocal carries the recorded voice's timbre. Consent is
-  re-checked at render time; without a usable pitched recording it falls back
-  to the formant engine with a warning. No neural cloning is involved.
+One clean stretch of about twelve seconds: one person, no music, a quiet room.
+`singer/reference.py` finds the best twelve seconds in whatever was recorded.
+Speaking is enough, and any language will do. More material only gives it more
+to choose from; there is no training.
 
 ### Recorded takes (live singing on a track)
 
 Vocal tracks can carry **sample clips** pointing at voice recordings — the
 Track inspector's "Record take" button records the microphone and drops the
 take at the playhead. Takes are mixed into the vocal stem at render time, so
-vocal effects (reverb, robot, telephone, chorus…) apply to them too.
+vocal effects (reverb, robot, telephone, chorus…) apply to them too. When a voice
+was chosen on the track, the take is sung back in that voice: timing, melody and
+expression stay those of the person who sang.
 
 ## Lyrics alignment schema
 

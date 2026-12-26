@@ -1,14 +1,13 @@
 """Portable bundles: export/import a project (with every referenced sample,
 soundfont and voice) or a single trained AI voice, as one zip. Reloading a
 bundle on another machine reproduces the song — assets are registered, voice
-profiles recreated, trained RVC weights installed, and stems re-render from
+profiles recreated, and stems re-render from
 the imported sources.
 
 Zip layouts
   voice bundle:
     voice.json                    {"profile": ..., "assets": [recording Assets]}
     recordings/<filename>
-    rvc/<file>.pth / .index       (trained weights when present)
   project bundle:
     project.json
     manifest.json                 {"assets": [Asset dumps], "voices": [ids]}
@@ -51,7 +50,6 @@ def _add_asset_file(zf: zipfile.ZipFile, asset: Asset, arc_prefix: str) -> bool:
 
 def _export_voice_into(zf: zipfile.ZipFile, profile: VoiceProfile,
                        prefix: str, warnings: list[str]) -> None:
-    from .rvc_convert import find_model_files
     rec_ids = list(profile.source_recording_ids)
     if profile.consent_recording_id:
         rec_ids.append(profile.consent_recording_id)
@@ -66,10 +64,6 @@ def _export_voice_into(zf: zipfile.ZipFile, profile: VoiceProfile,
         else:
             warnings.append(f"voice {profile.name!r}: file for "
                             f"{a.filename!r} not found")
-    weights, index = find_model_files(profile)
-    for f in (weights, index):
-        if f is not None and f.exists():
-            zf.write(f, f"{prefix}/rvc/{f.name}")
     zf.writestr(f"{prefix}/voice.json", json.dumps(
         {"profile": profile.model_dump(), "assets": assets}, indent=1))
 
@@ -213,13 +207,6 @@ def _import_voice_from(zf: zipfile.ZipFile, prefix: str,
                      (profile.id, profile.model_dump_json()))
     get_db().commit()
 
-    # trained RVC weights → where rvc_convert looks for them
-    from .rvc_convert import _applio_dir, model_name_for_profile
-    logs = _applio_dir() / "logs" / model_name_for_profile(profile)
-    for info in zf.infolist():
-        if info.filename.startswith(f"{prefix}/rvc/") and not info.is_dir():
-            logs.mkdir(parents=True, exist_ok=True)
-            (logs / Path(info.filename).name).write_bytes(zf.read(info))
     return (old_id, profile.id)
 
 

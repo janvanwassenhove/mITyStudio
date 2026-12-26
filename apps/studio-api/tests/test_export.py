@@ -37,7 +37,7 @@ def build_mixable_project(client, workspace):
     return r.json()
 
 
-def test_export_combined_wav(client, workspace):
+def test_export_combined_wav(client, workspace, fake_singer):
     p = build_mixable_project(client, workspace)
     r = client.post(f"/api/projects/{p['id']}/export/mix",
                     json={"formats": ["wav"]})

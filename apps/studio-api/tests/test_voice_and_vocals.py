@@ -1,4 +1,4 @@
-"""Phases 15-18: voice upload, consent-gated profiles, mock vocal render,
+"""Phases 15-18: voice upload, consent-gated profiles, vocal render,
 lyrics alignment."""
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def make_vocal_song(client):
     return client.get(f"/api/projects/{p['id']}").json()
 
 
-def test_mock_vocal_render_and_alignment(client, workspace):
+def test_vocal_render_and_alignment(client, workspace, fake_singer):
     p = make_vocal_song(client)
     assert any(t["track_type"] == "lead_vocal" for t in p["tracks"])
 
@@ -106,25 +106,9 @@ def test_mock_vocal_render_and_alignment(client, workspace):
     # registered as vocal_stem asset
     assert client.get("/api/assets?asset_type=vocal_stem").json()
 
-    # a backend with a WEAKER engine must not overwrite a content-fresh stem
-    # rendered by a better one (the desktop-without-voice-stack regression)
-    from app.services import project_repo, vocal_engine
-    project = project_repo.load_project(p["id"])
-    stem = next(s for s in project.stems if s.stem_type == "vocal")
-    stem.engine_tier = 3                       # pretend: neural clone stem
-    stem.source_fingerprint = "old-engine-version"   # version bump happened
-    project_repo.save_project(project)
-    project = project_repo.load_project(p["id"])
-    r2 = vocal_engine.render_vocal_stems(project)
-    assert any("keeping the higher-quality" in s for s in r2["skipped"]), r2
-    kept = next(s for s in project.stems if s.stem_type == "vocal")
-    assert kept.engine_tier == 3               # untouched, not downgraded
-    # ...and the freshness check agrees (no render loop every play)
-    from app.services.mix_export import ExportJob, ensure_stems
-    job = ExportJob(id="j1", project_id=project.id, format="mp3")
-    ensure_stems(project, job)
-    still = next(s for s in project.stems if s.stem_type == "vocal")
-    assert still.engine_tier == 3
+    # sung once: nothing to do until the song changes
+    again = client.post(f"/api/projects/{p['id']}/vocals/render").json()
+    assert again["rendered"] == [] and again["errors"] == []
 
     # lyrics alignment in manifest with correct structure and ordering
     m = client.get(f"/api/projects/{p['id']}/playback-manifest").json()
@@ -141,3 +125,69 @@ def test_mock_vocal_render_and_alignment(client, workspace):
     assert linked
     # alignment times within song duration
     assert align[-1]["end_time"] <= m["duration_seconds"] + 0.01
+
+
+def test_without_the_singing_voice_a_good_stem_is_kept(client, workspace,
+                                                       fake_singer, monkeypatch):
+    from app.services import singer
+    p = make_vocal_song(client)
+    client.post(f"/api/projects/{p['id']}/vocals/render")
+    before = client.get(f"/api/projects/{p['id']}").json()
+    path = workspace.root / before["stems"][0]["path"]
+    sung = path.read_bytes()
+
+    monkeypatch.setattr(singer, "available", lambda: False)
+    before["bpm"] = 90
+    client.put(f"/api/projects/{p['id']}", json=before)
+    body = client.post(f"/api/projects/{p['id']}/vocals/render").json()
+    assert body["rendered"] == [] and body["errors"] == []
+    assert any("install it in the Voices screen" in w for w in body["warnings"])
+    assert path.read_bytes() == sung
+    # the words still light up on time
+    assert client.get(f"/api/projects/{p['id']}/playback-manifest"
+                      ).json()["lyrics_alignment"]
+
+
+def test_a_failed_render_keeps_the_old_stem(client, workspace, fake_singer,
+                                            monkeypatch):
+    from app.services.singer import engine
+    p = make_vocal_song(client)
+    client.post(f"/api/projects/{p['id']}/vocals/render")
+    proj = client.get(f"/api/projects/{p['id']}").json()
+    path = workspace.root / proj["stems"][0]["path"]
+    sung = path.read_bytes()
+
+    def broken(*_a, **_k):
+        raise engine.SingerError("out of memory")
+    monkeypatch.setattr(engine, "run_worker", broken)
+    proj["bpm"] = 90
+    client.put(f"/api/projects/{p['id']}", json=proj)
+    body = client.post(f"/api/projects/{p['id']}/vocals/render").json()
+    assert any("out of memory" in e for e in body["errors"])
+    assert path.read_bytes() == sung
+
+
+def test_edits_made_while_singing_survive(client, workspace, fake_singer,
+                                          monkeypatch):
+    from app.services.singer import engine
+    p = make_vocal_song(client)
+    sing = engine.run_worker
+
+    def slow(jobs, *a, **k):          # the user renames the song meanwhile
+        now = client.get(f"/api/projects/{p['id']}").json()
+        now["title"] = "Renamed"
+        assert client.put(f"/api/projects/{p['id']}", json=now).status_code == 200
+        return sing(jobs, *a, **k)
+    monkeypatch.setattr(engine, "run_worker", slow)
+    client.post(f"/api/projects/{p['id']}/vocals/render")
+    after = client.get(f"/api/projects/{p['id']}").json()
+    assert after["title"] == "Renamed"
+    assert any(s["stem_type"] == "vocal" for s in after["stems"])
+
+
+def test_the_band_does_not_wait_for_the_singer(client, workspace, fake_singer):
+    p = make_vocal_song(client)
+    r = client.post(f"/api/projects/{p['id']}/render/auto?vocals=false").json()
+    assert r["vocals_pending"] is True and fake_singer == []
+    r = client.post(f"/api/projects/{p['id']}/render/auto").json()
+    assert r["vocals_pending"] is False and fake_singer

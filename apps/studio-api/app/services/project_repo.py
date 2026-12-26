@@ -39,6 +39,22 @@ def save_project(project: SongProject) -> SongProject:
     return project
 
 
+def save_stems(rendered: SongProject) -> SongProject:
+    """Store the result of a render without touching anything else. Singing
+    takes minutes; what the user changed meanwhile must survive, so the stems
+    go into the project as it is NOW. A track that changed keeps the new stem:
+    its fingerprint no longer matches, so it is rendered again."""
+    try:
+        current = load_project(rendered.id)
+    except ProjectNotFound:       # deleted while rendering
+        return rendered
+    tracks = {t.id for t in current.tracks}
+    current.stems = [s for s in rendered.stems if s.track_id in tracks]
+    current.midi_files = rendered.midi_files
+    current.render_status = rendered.render_status
+    return save_project(current)
+
+
 def _write_atomic(path, text: str) -> None:
     """Replace the file in one step: the MCP server is a second process, so
     the app must never read a half-written project."""

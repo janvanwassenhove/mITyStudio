@@ -303,7 +303,9 @@ def test_composition_aware_context(client, workspace):
     s = next(x for x in ctx["samples"] if "pad" in x["filename"])
     assert s["bpm"] == 100.0
     assert s["key"] == "A minor"
-    assert ctx["voice_profiles"][0]["high_fidelity_model_trained"] is False
+    assert ctx["voice_profiles"][0]["name"]
+    assert ctx["singing"]["installed"] is False
+    assert ctx["singing"]["demo_voices"] == ["female", "male"]
     # the model can reason about the library beyond the retrieved slice
     assert ctx["library_summary"]["total_samples"] >= 1
 

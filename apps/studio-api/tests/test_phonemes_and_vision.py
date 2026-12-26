@@ -1,56 +1,6 @@
-"""Phoneme singing, chord-symbol parsing, vision import plumbing,
+"""Vocal melodies, chord-symbol parsing, vision import plumbing,
 score upload."""
 from __future__ import annotations
-
-import numpy as np
-import soundfile as sf
-
-from tests.test_studio_features import _make_voice_project
-
-
-def test_syllable_parts_and_consonants(workspace):
-    from app.services.vocal_engine import (_one_consonant, _render_cluster,
-                                           _syllable_parts)
-
-    assert _syllable_parts("straight") == ("str", "a", "ght")
-    assert _syllable_parts("sing") == ("s", "i", "ng")
-    assert _syllable_parts("oh") == ("", "o", "h")
-
-    rng = np.random.default_rng(1)
-    for ch in ("t", "s", "sh", "m", "l", "k"):
-        c = _one_consonant(ch, 220.0, rng)
-        assert len(c) > 100
-        assert abs(np.abs(c).max() - 1.0) < 0.01  # normalized
-
-    cluster = _render_cluster("str", 220.0, rng)
-    assert cluster is not None and len(cluster) > 3000
-    assert _render_cluster("", 220.0, rng) is None
-
-
-def test_vocal_render_contains_sibilance(client, workspace):
-    """A syllable starting with 's' must add high-frequency energy at note
-    onsets — i.e. words get consonants, not just vowels."""
-    p, _ = _make_voice_project(client, workspace, with_profile=True)
-    proj = client.get(f"/api/projects/{p['id']}").json()
-    notes = proj["tracks"][0]["clips"][0]["note_events"]
-    notes[0]["lyric_syllable"] = "sun"
-    notes[1]["lyric_syllable"] = "shine"
-    client.put(f"/api/projects/{p['id']}", json=proj)
-
-    r = client.post(f"/api/projects/{p['id']}/vocals/render").json()
-    assert r["errors"] == []
-    proj = client.get(f"/api/projects/{p['id']}").json()
-    data, rate = sf.read(str(workspace.root / proj["stems"][0]["path"]))
-    mono = data.mean(axis=1)
-
-    def hf_ratio(seg):
-        spec = np.abs(np.fft.rfft(seg))
-        freqs = np.fft.rfftfreq(len(seg), 1 / rate)
-        return spec[freqs > 4000].sum() / (spec.sum() + 1e-9)
-
-    onset = mono[: int(0.07 * rate)]              # the 's' of "sun"
-    vowel = mono[int(0.25 * rate): int(0.45 * rate)]  # sustained vowel
-    assert hf_ratio(onset) > hf_ratio(vowel) * 3  # sibilant onset
 
 
 def test_chord_symbol_parser(workspace):
@@ -108,35 +58,8 @@ def test_vision_import_builds_project(client, workspace, monkeypatch):
                for n in c["note_events"])
 
 
-def test_world_singing_resynthesis(workspace):
-    """WORLD vocoder path: a spoken vowel is resynthesized ON the target
-    notes (continuous curve), silences between notes, rap keeps source pitch."""
-    from app.services.sample_analysis import _estimate_pitch
-    from app.services.vocal_clone import _world_sing_line
-
-    rate = 24000
-    t = np.linspace(0, 1.2, int(1.2 * rate), endpoint=False)
-    spoken = (0.4 * np.sin(2 * np.pi * 150 * t)
-              + 0.15 * np.sin(2 * np.pi * 300 * t)).astype(np.float32)
-    notes = [{"start": 0.0, "end": 0.5, "freq": 261.6, "syl": "la"},
-             {"start": 0.5, "end": 1.0, "freq": 329.6, "syl": "lo"}]
-
-    out = _world_sing_line(spoken, rate, notes, 1.0, 0.0)
-    assert len(out) == 44100
-    assert np.abs(out).max() > 0.1
-    _, f1 = _estimate_pitch(out[2000:18000], 44100)
-    _, f2 = _estimate_pitch(out[24000:42000], 44100)
-    assert f1 is not None and abs(f1 - 261.6) < 10
-    assert f2 is not None and abs(f2 - 329.6) < 10
-
-    # rap mode keeps the natural (source) pitch
-    rap = _world_sing_line(spoken, rate, notes, 1.0, 0.0, rap=True)
-    _, fr = _estimate_pitch(rap[2000:18000], 44100)
-    assert fr is not None and abs(fr - 150) < 12
-
-
 def test_vocal_melody_one_note_per_syllable(workspace):
-    """The clone engine needs exactly one note per syllable — verify the
+    """The singing voice needs exactly one note per syllable — verify the
     dedicated vocal melody generator delivers that, for singing and rap."""
     from app.models.song import Section, SongProject
     from app.services.music_gen import _syllables, generate_vocal_melody
