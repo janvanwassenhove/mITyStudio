@@ -163,6 +163,10 @@ async function boot() {
     shell.openExternal(url)
     return { action: 'deny' }
   })
+  // The UI comes from this computer, so caching gains nothing — and after an
+  // update a cached start page points at screens that no longer exist: the
+  // nav buttons then do nothing. Settings (localStorage) are not affected.
+  await mainWin.webContents.session.clearCache().catch(() => {})
   await mainWin.loadURL(`http://127.0.0.1:${port}/`)
   mainWin.show()
   if (splash && !splash.isDestroyed()) splash.close()

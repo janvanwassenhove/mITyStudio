@@ -109,9 +109,12 @@ def create_app() -> FastAPI:
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str):  # SPA fallback: every non-API route gets index.html
             candidate = os.path.join(ui_dist, path)
-            if path and os.path.isfile(candidate):
+            if path and path != "index.html" and os.path.isfile(candidate):
                 return _FR(candidate)
-            return _FR(os.path.join(ui_dist, "index.html"))
+            # always revalidate: index.html names the hashed files of ONE
+            # build, so a cached copy breaks navigation after an update
+            return _FR(os.path.join(ui_dist, "index.html"),
+                       headers={"Cache-Control": "no-cache"})
 
         log.info("serving UI from %s", ui_dist)
 

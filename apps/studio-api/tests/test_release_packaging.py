@@ -50,3 +50,20 @@ def test_publishes_to_github_so_latest_yml_is_generated(build_cfg):
 def test_updates_preserve_the_workspace(build_cfg):
     """In-place updates must never wipe the user's projects/assets."""
     assert build_cfg.get("nsis", {}).get("deleteAppDataOnUninstall") is False
+
+
+def test_start_page_is_never_served_from_cache(workspace, tmp_path, monkeypatch):
+    """v1.2.23: after updating, the cached start page of the old build pointed
+    at screens that no longer existed, so the nav buttons did nothing."""
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    ui = tmp_path / "ui"
+    (ui / "assets").mkdir(parents=True)
+    (ui / "index.html").write_text("<html></html>")
+    monkeypatch.setenv("MITY_UI_DIST", str(ui))
+    with TestClient(create_app()) as c:
+        for path in ("/", "/settings", "/index.html"):
+            assert c.get(path).headers["cache-control"] == "no-cache"
+    main_js = Path(__file__).resolve().parents[3] / "apps/desktop/electron/main.js"
+    text = main_js.read_text(encoding="utf-8")
+    assert text.index("clearCache()") < text.index("await mainWin.loadURL(")
