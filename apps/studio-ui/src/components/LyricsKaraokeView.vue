@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { History, Mic, Pencil, RotateCw } from 'lucide-vue-next'
+import { History, ListMusic, Mic, Music, Pencil, Play, RotateCw, Square } from 'lucide-vue-next'
 import { api } from '../api/client'
 import { useStudioStore } from '../stores/studio'
 import { usePlaybackStore } from '../stores/playback'
@@ -60,6 +60,82 @@ async function singAgain(lineId: string) {
     singMsg.value = String(e)
   } finally {
     againId.value = ''
+  }
+}
+
+// --- the singer tries every line a few times: listen to the others ---------
+interface Version { take: number; pick: number; current: boolean }
+const versionsOf = ref('')
+const versions = ref<Version[]>([])
+const playing = ref(-1)
+let sample: HTMLAudioElement | null = null
+function stopSample() {
+  sample?.pause()
+  sample = null
+  playing.value = -1
+}
+onUnmounted(stopSample)
+const versionUrl = (lineId: string) => `/projects/${studio.project?.id}/lyrics/lines/${lineId}/version`
+
+async function toggleVersions(lineId: string) {
+  stopSample()
+  if (versionsOf.value === lineId) { versionsOf.value = ''; return }
+  try {
+    versions.value = await api.get<Version[]>(versionUrl(lineId) + 's')
+    versionsOf.value = lineId
+  } catch (e) {
+    singMsg.value = String(e)
+  }
+}
+
+async function hear(lineId: string, i: number) {
+  const again = playing.value === i
+  stopSample()
+  if (again) return
+  if (playback.playing) playback.pause()
+  const v = versions.value[i]
+  const audio = new Audio(`/api${versionUrl(lineId)}s/${v.take}/${v.pick}/audio`)
+  audio.onended = stopSample
+  sample = audio
+  playing.value = i
+  try {
+    await audio.play()
+  } catch (e) {
+    if (sample !== audio) return
+    stopSample()
+    singMsg.value = String(e)
+  }
+}
+
+async function useVersion(lineId: string, v: Version) {
+  stopSample()
+  try {
+    await studio.flushSave()
+    await api.put(versionUrl(lineId), { take: v.take, pick: v.pick })
+    await studio.reloadCurrent()
+    versions.value = versions.value.map((x) => ({ ...x, current: x === v }))
+    playback.singNow()
+    singMsg.value = t('lyrics.versionChosen')
+  } catch (e) {
+    singMsg.value = String(e)
+  }
+}
+
+/** Another melody, with the words and the band as they are. */
+async function newTune() {
+  const p = studio.project
+  if (!p || singing.value) return
+  singing.value = true
+  singMsg.value = ''
+  try {
+    await studio.flushSave()
+    const r = await api.post<{ errors: string[] }>(`/projects/${p.id}/vocals/sing-lyrics?new_tune=true`)
+    await studio.reloadCurrent()
+    singMsg.value = r.errors.length ? r.errors.join('; ') : t('lyrics.newTuneDone')
+  } catch (e) {
+    singMsg.value = String(e)
+  } finally {
+    singing.value = false
   }
 }
 
@@ -177,12 +253,16 @@ function seekToLine(start: number | null) {
               :title="t('lyrics.editTip')" @click="editMode = !editMode">
         <Pencil class="icon" :size="12" /> {{ t('lyrics.edit') }}
       </button>
+      <button v-if="hasLyrics && unsungSections === 0" class="mode-bar-btn" :disabled="singing"
+              :title="t('lyrics.newTuneTip')" @click="newTune">
+        <Music class="icon" :size="12" /> {{ t('lyrics.newTune') }}
+      </button>
       <button v-if="hasLyrics" class="mode-bar-btn" :class="{ active: showHistory }"
               :title="t('lyrics.historyTip')" @click="toggleHistory">
         <History class="icon" :size="12" /> {{ t('lyrics.history') }}
       </button>
       <span v-if="needsRender" class="render-chip">{{ t('lyrics.needsRender') }}</span>
-      <span class="dim small sing-msg">{{ singMsg }}</span>
+      <span class="dim small sing-msg" role="status">{{ singMsg }}</span>
       <span class="dim small" style="margin-left: auto">
         {{ lines.length ? t('lyrics.timingHint')
            : hasLyrics && unsungSections > 0 ? t('lyrics.melodyFirst')
@@ -216,7 +296,8 @@ function seekToLine(start: number | null) {
           />
         </template>
         <template v-else>
-          <div v-for="l in sec.lines" :key="l.id" class="sheet-row">
+          <template v-for="l in sec.lines" :key="l.id">
+          <div class="sheet-row">
             <div
               class="sheet-line"
               :class="{ active: l.id === activeLineId, clickable: l.start != null }"
@@ -226,7 +307,23 @@ function seekToLine(start: number | null) {
             <button v-if="l.start != null" class="again" :disabled="againId !== ''"
                     :title="t('lyrics.againTip')" :aria-label="t('lyrics.again', { line: l.text })"
                     @click="singAgain(l.id)"><RotateCw :size="13" aria-hidden="true" /></button>
+            <button v-if="l.start != null" class="again-more" :aria-expanded="versionsOf === l.id"
+                    :title="t('lyrics.versionsTip')" :aria-label="t('lyrics.versions', { line: l.text })"
+                    @click="toggleVersions(l.id)"><ListMusic :size="13" aria-hidden="true" /></button>
           </div>
+          <div v-if="versionsOf === l.id" class="versions" role="group" :aria-label="t('lyrics.versions', { line: l.text })">
+            <p v-if="versions.length < 2" class="dim small">{{ t('lyrics.oneVersion') }}</p>
+            <div v-for="(v, i) in versions" :key="`${v.take}.${v.pick}`" class="version">
+              <button class="tiny-btn" :aria-label="t(playing === i ? 'lyrics.stopVersion' : 'lyrics.hearVersion', { n: i + 1 })"
+                      @click="hear(l.id, i)">
+                <Square v-if="playing === i" :size="11" aria-hidden="true" /><Play v-else :size="11" aria-hidden="true" /></button>
+              <span>{{ t('lyrics.version', { n: i + 1 }) }}</span>
+              <strong v-if="v.current" class="small">{{ t('lyrics.versionNow') }}</strong>
+              <button v-else class="tiny-btn" :aria-label="t('lyrics.useVersion', { n: i + 1 })"
+                      @click="useVersion(l.id, v)">{{ t('lyrics.use') }}</button>
+            </div>
+          </div>
+          </template>
         </template>
       </div>
     </div>
@@ -274,8 +371,12 @@ function seekToLine(start: number | null) {
 .sec-name { font-size: var(--font-xs); text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent-2); margin-bottom: 4px; }
 .sheet-row { display: flex; align-items: center; gap: 4px; }
 .sheet-row .sheet-line { flex: 1; min-width: 0; }
-.again { flex: none; min-height: 24px; min-width: 24px; padding: 2px; border: none; background: transparent; color: var(--text-dim); display: inline-flex; align-items: center; justify-content: center; }
-.again:hover:not(:disabled), .again:focus-visible { color: var(--accent); background: var(--bg-elevated); }
+.again, .again-more { flex: none; min-height: 24px; min-width: 24px; padding: 2px; border: none; background: transparent; color: var(--text-dim); display: inline-flex; align-items: center; justify-content: center; }
+.again:hover:not(:disabled), .again:focus-visible, .again-more:hover, .again-more:focus-visible, .again-more[aria-expanded='true'] { color: var(--accent); background: var(--bg-elevated); }
+.versions { margin: 2px 0 8px 6px; padding: 6px 10px; border-left: 2px solid var(--accent); font-size: var(--font-sm); }
+.versions p { margin: 0; }
+.version { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.version .tiny-btn { min-height: 24px; min-width: 24px; display: inline-flex; align-items: center; justify-content: center; }
 .sheet-line { font-size: var(--font-sm); line-height: 1.6; color: var(--text-dim); border-radius: 4px; padding: 0 6px; }
 .sheet-line.clickable { cursor: pointer; }
 .sheet-line.clickable:hover { background: var(--bg-elevated); }

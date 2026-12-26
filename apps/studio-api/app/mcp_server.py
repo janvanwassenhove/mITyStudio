@@ -88,6 +88,8 @@ def _overview(project: SongProject) -> dict:
             "volume": t.volume, "pan": t.pan, "mute": t.mute, "solo": t.solo,
             "voice_profile_id": t.voice_profile_id,
             "demo_voice": t.demo_voice, "vocal_style": t.vocal_style,
+            "vocal_genre": t.vocal_genre, "vocal_sound": t.vocal_sound,
+            "autotune": t.vocal_tune,
             "effects": [e.effect_type for e in t.effects.effects if e.enabled],
             "clips": [{"section": names.get(c.section_id, ""),
                        "clip_type": c.clip_type, "start_beat": c.start_beat,

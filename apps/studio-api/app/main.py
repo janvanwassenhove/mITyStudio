@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +16,7 @@ log = logging.getLogger(__name__)
 # The About box surfaces this alongside the desktop app version + live engine
 # versions, so "did my reinstall/update actually take?" is answerable at a
 # glance (stale build → these numbers don't move).
-BACKEND_BUILD = "2026.12.26"
+BACKEND_BUILD = "2026.12.27"
 
 
 def create_app() -> FastAPI:
@@ -23,7 +24,15 @@ def create_app() -> FastAPI:
     cfg = get_config()
     cfg.ensure_dirs()
 
-    app = FastAPI(title="mITyStudio API", version="0.1.0")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        from .services.singer import engine
+        engine.keep_loaded = True
+        yield
+        engine.keep_loaded = False
+        engine.close_worker()
+
+    app = FastAPI(title="mITyStudio API", version="0.1.0", lifespan=lifespan)
     # only this computer's own names: a website that points its domain at
     # 127.0.0.1 (DNS rebinding) must not reach the studio
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[

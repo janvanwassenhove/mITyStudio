@@ -77,6 +77,7 @@ export const usePlaybackStore = defineStore('playback', () => {
 
   let ctx: AudioContext | null = null
   let sources: AudioBufferSourceNode[] = []
+  let sourceOf = new Map<string, AudioBufferSourceNode>() // track_id -> what plays now
   let buffers = new Map<string, AudioBuffer>() // track_id -> buffer
   let startedAtCtxTime = 0
   let startedAtSongTime = 0
@@ -91,7 +92,14 @@ export const usePlaybackStore = defineStore('playback', () => {
   function ensureMaster(): GainNode {
     if (!masterGain) {
       masterGain = ctx!.createGain()
-      masterGain.connect(ctx!.destination)
+      // the export has a limiter too: several loud tracks must not crackle
+      const limiter = ctx!.createDynamicsCompressor()
+      limiter.threshold.value = -2
+      limiter.knee.value = 0
+      limiter.ratio.value = 20
+      limiter.attack.value = 0.002
+      limiter.release.value = 0.12
+      masterGain.connect(limiter).connect(ctx!.destination)
     }
     return masterGain
   }
@@ -160,6 +168,57 @@ export const usePlaybackStore = defineStore('playback', () => {
     () => { if (playing.value) applyMixer() },
   )
 
+  // Effects are part of the audio of a track. A change is heard a moment
+  // later, without stopping the song.
+  const effectsOf = () => new Map((studio.project?.tracks ?? []).map((t) =>
+    [t.id, JSON.stringify((t.effects?.effects ?? []).filter((e) => e.enabled)
+      .map((e) => [e.effect_type, e.params]))]))
+  let heardEffects = new Map<string, string>()
+  let effectsTimer = 0
+  watch(() => JSON.stringify([studio.project?.id, ...effectsOf()]), () => {
+    window.clearTimeout(effectsTimer)
+    if (!buffers.size) return
+    effectsTimer = window.setTimeout(() => void refreshEffects(), 500)
+  })
+
+  async function refreshEffects() {
+    const id = studio.manifest?.project_id
+    if (!id || studio.project?.id !== id) return
+    const now = effectsOf()
+    const changed = [...buffers.keys()].filter((t) => now.get(t) !== heardEffects.get(t))
+    if (!changed.length) return
+    await studio.flushSave()
+    await Promise.all(changed.map(async (trackId) => {
+      try {
+        const buf = await fetchStem(id, trackId)
+        if (studio.manifest?.project_id !== id || !buffers.has(trackId)) return
+        buffers.set(trackId, buf)
+        heardEffects.set(trackId, now.get(trackId) ?? '')
+        const old = sourceOf.get(trackId)
+        if (!playing.value || !old || !ctx) return
+        startSource(trackId, buf, startedAtSongTime + ctx.currentTime - startedAtCtxTime)
+        try { old.stop() } catch { /* already ended */ }
+      } catch (e) {
+        renderWarnings.value = [...renderWarnings.value, String(e)]
+      }
+    }))
+  }
+
+  async function fetchStem(projectId: string, trackId: string): Promise<AudioBuffer> {
+    const res = await fetch(`/api/projects/${projectId}/stems/${trackId}/file?effects=true`)
+    if (!res.ok) throw new Error(`audio unavailable (${res.status})`)
+    return ctx!.decodeAudioData(await res.arrayBuffer())
+  }
+
+  function startSource(trackId: string, buf: AudioBuffer, at: number) {
+    const src = ctx!.createBufferSource()
+    src.buffer = buf
+    src.connect(ensureChain(trackId).gain)
+    src.start(0, Math.min(at, buf.duration))
+    sources.push(src)
+    sourceOf.set(trackId, src)
+  }
+
   const duration = computed(() => studio.manifest?.duration_seconds ?? 0)
 
   function manifestStems(m: PlaybackManifest) {
@@ -180,16 +239,12 @@ export const usePlaybackStore = defineStore('playback', () => {
       studio.project?.tracks.find((t) => t.id === id)?.name ?? id.slice(0, 8)
     await Promise.all(manifestStems(m).map(async (s) => {
       try {
-        const res = await fetch(`/api/projects/${m.project_id}/stems/${s.track_id}/file`)
-        if (!res.ok) {
-          failures.push(`${trackName(s.track_id)}: audio unavailable (${res.status})`)
-          return
-        }
-        const buf = await ctx!.decodeAudioData(await res.arrayBuffer())
-        buffers.set(s.track_id, buf)
+        const effects = effectsOf().get(s.track_id) ?? ''
+        buffers.set(s.track_id, await fetchStem(m.project_id, s.track_id))
+        heardEffects.set(s.track_id, effects)
         stemsLoaded.value = buffers.size
       } catch (e) {
-        failures.push(`${trackName(s.track_id)}: audio could not be decoded`)
+        failures.push(`${trackName(s.track_id)}: ${e instanceof Error ? e.message : 'audio could not be decoded'}`)
       }
     }))
     if (failures.length) {
@@ -335,11 +390,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     // start EVERY buffered track; mute/solo act through the gain nodes, so
     // toggling them mid-song is instant and stays sample-synced
     for (const [trackId, buf] of buffers) {
-      const src = ctx.createBufferSource()
-      src.buffer = buf
-      src.connect(ensureChain(trackId).gain)
-      src.start(0, Math.min(playhead.value, buf.duration))
-      sources.push(src)
+      startSource(trackId, buf, playhead.value)
     }
     applyMixer(false)
     startedAtCtxTime = ctx.currentTime

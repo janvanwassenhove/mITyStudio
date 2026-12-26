@@ -16,6 +16,7 @@ from ..models.operations import ChatOperation, OperationResult
 from ..models.song import (Clip, Effect, LyricsLine, Section, SongProject,
                            Track, INSTRUMENT_TRACK_TYPES)
 from . import asset_repo, music_gen
+from .singer.styles import STYLES, style_of
 
 log = logging.getLogger(__name__)
 
@@ -292,6 +293,7 @@ def op_assign_soundfont(project: SongProject, p: dict) -> str:
     preset that is actually loaded, never the model's claim."""
     from pathlib import Path
 
+    from .genres import genre_profile
     from .sf2_parser import (find_best_soundfont, get_preset_inventory,
                              score_soundfont_for_track)
 
@@ -315,7 +317,8 @@ def op_assign_soundfont(project: SongProject, p: dict) -> str:
     if real is None:
         # this font has nothing tagged for the track — search the whole
         # library for a font that does
-        match = find_best_soundfont(t.track_type)
+        match = find_best_soundfont(t.track_type,
+                                    genre_profile(project).family)
         if match is not None:
             asset, real = match
     if real is None:
@@ -792,6 +795,12 @@ def op_create_vocal_track(project: SongProject, p: dict) -> str:
         track.vocal_style = style  # type: ignore[assignment]
     elif "rap" in name.lower():
         track.vocal_style = "rap"
+    genre = str(p.get("vocal_genre") or "").lower() or \
+        ("rap" if track.vocal_style == "rap" else style_of(project.style))
+    if genre in STYLES:
+        track.vocal_genre = genre
+        if genre == "rap":
+            track.vocal_style = "rap"
     if p.get("voice_profile_id"):
         from . import voice_profiles
         profile = voice_profiles.get_profile(p["voice_profile_id"])
@@ -822,6 +831,48 @@ def op_assign_voice_profile(project: SongProject, p: dict) -> str:
         raise OperationError("voice profile has no confirmed consent")
     t.voice_profile_id, t.demo_voice = profile.id, ""
     return f"assigned voice profile {profile.name!r} to track {t.name!r}"
+
+
+def op_set_vocal_style(project: SongProject, p: dict) -> str:
+    from .vocal_sounds import SOUNDS, put_on
+    t = _find_track(project, p.get("track", ""))
+    if t.track_type not in ("lead_vocal", "backing_vocal"):
+        raise OperationError(f"track {t.name!r} is not a vocal track")
+    done: list[str] = []
+    if "vocal_genre" in p:
+        genre = str(p["vocal_genre"] or "").lower()
+        if genre in ("neutral", "none"):
+            genre = ""
+        if genre and genre not in STYLES:
+            raise OperationError(f"unknown vocal_genre {genre!r} "
+                                 f"(it can be: {', '.join(STYLES)})")
+        t.vocal_genre = genre
+        if (genre == "rap") != (t.vocal_style == "rap"):
+            t.vocal_style = "rap" if genre == "rap" else "sing"
+        done.append(f"sings {genre or 'neutral'}")
+    if p.get("vocal_style"):
+        if p["vocal_style"] not in ("sing", "rap", "soft", "powerful"):
+            raise OperationError("vocal_style must be sing, soft, powerful "
+                                 "or rap")
+        t.vocal_style = p["vocal_style"]
+        done.append(f"delivery {t.vocal_style}")
+    if "sound" in p:
+        sound = str(p["sound"] or "").lower()
+        if sound and sound not in SOUNDS:
+            raise OperationError(f"unknown sound {sound!r} "
+                                 f"(it can be: {', '.join(SOUNDS)})")
+        put_on(project, t, sound)
+        done.append(f"sound {sound or 'that fits the song'}")
+    if "autotune" in p:
+        try:
+            t.vocal_tune = min(max(float(p["autotune"]), 0.0), 1.0)
+        except (TypeError, ValueError):
+            raise OperationError("autotune must be a number from 0 to 1")
+        done.append(f"autotune {t.vocal_tune:.0%}")
+    if not done:
+        raise OperationError("say what to change: vocal_genre, vocal_style, "
+                             "sound or autotune")
+    return f"track {t.name!r}: {', '.join(done)}"
 
 
 def op_sing_again(project: SongProject, p: dict) -> str:
@@ -883,6 +934,7 @@ _HANDLERS: dict[str, Callable[[SongProject, dict], str]] = {
     "create_vocal_track": op_create_vocal_track,
     "assign_voice_profile": op_assign_voice_profile,
     "sing_again": op_sing_again,
+    "set_vocal_style": op_set_vocal_style,
     "render_stems": op_render_stems,
     "render_mix": op_render_mix,
 }

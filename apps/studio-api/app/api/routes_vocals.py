@@ -8,12 +8,20 @@ from ..services.project_repo import ProjectNotFound
 router = APIRouter(prefix="/api/projects", tags=["vocals"])
 
 
+def _sings(project, track_id: str, section_id: str) -> bool:
+    """In a duet each voice keeps its own sections."""
+    track = next((t for t in project.tracks if t.id == track_id), None)
+    return track is None or any(c.section_id == section_id for c in track.clips)
+
+
 @router.post("/{project_id}/vocals/sing-lyrics")
-def sing_lyrics(project_id: str, track_id: str | None = None) -> dict:
+def sing_lyrics(project_id: str, track_id: str | None = None,
+                new_tune: bool = False) -> dict:
     """Give every section that has lyrics a sung melody on the Lead Vocal
     track (created if missing). One click from lyrics to singing.
     track_id targets a specific vocal track instead (e.g. to re-phrase after
-    changing its singing pace)."""
+    changing its singing pace). new_tune writes the melody of every voice
+    again, and makes sure that it is another one."""
     from ..models.operations import ChatOperation
     from ..services import operation_applier
 
@@ -32,11 +40,25 @@ def sing_lyrics(project_id: str, track_id: str | None = None) -> dict:
         if tr is None or tr.track_type not in ("lead_vocal", "backing_vocal"):
             raise HTTPException(404, "vocal track not found")
         track_ref, track_type = tr.id, tr.track_type
-    ops = [ChatOperation(op_type="generate_melody",
-                         params={"section": s.id, "track": track_ref,
-                                 "track_type": track_type})
-           for s in lyric_sections]
-    results = operation_applier.apply_operations(project, ops)
+    singers = [(track_ref, track_type)]
+    if new_tune:
+        singers = [(t.id, t.track_type) for t in project.tracks if t.clips and
+                   t.track_type in ("lead_vocal", "backing_vocal")] or singers
+
+    def tunes() -> list:
+        return [(n.midi_note, round(n.start_beat, 1))
+                for t in project.tracks if t.track_type == "lead_vocal"
+                for c in t.clips for n in c.note_events]
+    before = tunes()
+    for _ in range(3):
+        results = operation_applier.apply_operations(project, [
+            ChatOperation(op_type="generate_melody", params={
+                "section": s.id, "track": ref, "track_type": kind})
+            for ref, kind in singers for s in lyric_sections
+            if not new_tune or _sings(project, ref, s.id)])
+        if not new_tune or tunes() != before:
+            break
+        project.lyrics.tune += 1
     errors = [r.error for r in results if not r.applied and r.error]
     if any(r.applied for r in results):
         project_repo.save_project(project)

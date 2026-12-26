@@ -7,6 +7,7 @@ import type { Effect, Track, VoiceProfile } from '../api/types'
 import { useStudioStore } from '../stores/studio'
 import { confirmAction } from '../composables/confirm'
 import { useSinger } from '../composables/singer'
+import { useVocalOptions } from '../composables/vocalOptions'
 import SamplePicker from './SamplePicker.vue'
 import InstrumentPicker from './InstrumentPicker.vue'
 
@@ -49,6 +50,46 @@ function setVoice(v: string) {
 }
 
 const save = () => studio.queueSave()
+
+// --- how the voice sings and sounds ----------------------------------------
+const vocalOptions = useVocalOptions()
+const genre = computed(() => track.value?.vocal_genre
+  || (track.value?.vocal_style === 'rap' ? 'rap' : ''))
+function setGenre(g: string) {
+  const tr = track.value
+  if (!tr) return
+  const rapped = tr.vocal_style === 'rap'
+  tr.vocal_genre = g
+  // rap has another rhythm: that takes a new melody
+  if ((g === 'rap') !== rapped) {
+    tr.vocal_style = g === 'rap' ? 'rap' : 'sing'
+    resingMsg.value = t('vocal.rapHint')
+  }
+  if (!tr.vocal_sound && ownSound.value) putOn('')
+  save()
+}
+
+/** A ready-made chain takes the place of the studio's last one; effects the
+ *  user added stay. */
+const ownSound = computed(() => track.value?.effects.effects.some((e) => e.params.auto_mix) ?? false)
+function putOn(sound: string) {
+  const tr = track.value
+  const o = vocalOptions.value
+  if (!tr || !o) return
+  if (sound === 'autotune') tr.vocal_tune = 1
+  else if (tr.vocal_sound === 'autotune' && tr.vocal_tune === 1) tr.vocal_tune = 0
+  tr.vocal_sound = sound
+  const chain = o.sounds[sound || o.sound_for_style[tr.vocal_genre ?? ''] || 'pop']
+  tr.effects.effects = [
+    ...chain.map((e) => ({ ...e, params: { ...e.params }, id: crypto.randomUUID().replace(/-/g, '') })),
+    ...tr.effects.effects.filter((e) => !e.params.auto_mix),
+  ]
+  save()
+}
+const tuneWord = computed(() => {
+  const v = track.value?.vocal_tune ?? 0
+  return t('vocal.tune.' + (v === 0 ? 'off' : v <= 0.5 ? 'natural' : v < 0.9 ? 'clear' : 'hard'))
+})
 
 // --- singing pace: applies when melodies are (re)generated ---------------
 const resinging = ref(false)
@@ -171,13 +212,28 @@ loadLibraries()
           <RouterLink to="/voices">{{ t('nav.voices') }}</RouterLink></p>
         <p v-else class="dim small">{{ t('inspector.voiceHint') }}</p>
         <label class="field">{{ t('inspector.vocalStyle') }}
+          <select :value="genre" @change="setGenre(($event.target as HTMLSelectElement).value)">
+            <option value="">{{ t('vocal.genre.neutral') }}</option>
+            <option v-for="s in vocalOptions?.styles ?? []" :key="s" :value="s">{{
+              s === vocalOptions?.suggested_style ? t('vocal.suggested', { name: t('vocal.genre.' + s) })
+                                                  : t('vocal.genre.' + s) }}</option>
+          </select>
+        </label>
+        <label v-if="track.vocal_style !== 'rap'" class="field">{{ t('vocal.delivery') }}
           <select :value="track.vocal_style ?? 'sing'"
                   @change="track.vocal_style = ($event.target as HTMLSelectElement).value as Track['vocal_style']; save()">
             <option value="sing">{{ t('addTrack.styleSing') }}</option>
             <option value="soft">{{ t('addTrack.styleSoft') }}</option>
             <option value="powerful">{{ t('addTrack.stylePowerful') }}</option>
-            <option value="rap">{{ t('addTrack.styleRap') }}</option>
           </select>
+        </label>
+        <label class="field">{{ t('vocal.autotune') }}
+          <span class="tune">
+            <input type="range" min="0" max="1" step="0.05" :value="track.vocal_tune ?? 0"
+                   :aria-valuetext="tuneWord"
+                   @change="track.vocal_tune = Number(($event.target as HTMLInputElement).value); save()" />
+            <output>{{ tuneWord }}</output>
+          </span>
         </label>
         <label class="field">{{ t('inspector.vocalPace') }}
           <select :value="String(track.vocal_pace ?? 1)"
@@ -198,6 +254,15 @@ loadLibraries()
 
     <div class="col">
       <h3>{{ t('inspector.effects') }} <span v-if="studio.savePending" class="dim small">{{ t('common.saving') }}</span></h3>
+      <label v-if="isVocal" class="field">{{ t('vocal.sound') }}
+        <select :value="track.vocal_sound ?? ''" @change="putOn(($event.target as HTMLSelectElement).value)">
+          <option value="">{{ t('vocal.fitsSong', {
+            name: t('vocal.sounds.' + (vocalOptions?.sound_for_style[track.vocal_genre ?? ''] ?? 'pop')) }) }}</option>
+          <option v-for="s in Object.keys(vocalOptions?.sounds ?? {})" :key="s" :value="s">{{ t('vocal.sounds.' + s) }}</option>
+        </select>
+      </label>
+      <component :is="isVocal ? 'details' : 'div'" class="chain">
+      <summary v-if="isVocal">{{ t('vocal.adjust', { n: track.effects.effects.length }) }}</summary>
       <div class="add-fx">
         <select v-model="newEffectType" :aria-label="t('inspector.effects')">
           <option v-for="ft in Object.keys(spec)" :key="ft" :value="ft">{{ fxName(ft) }}</option>
@@ -234,6 +299,7 @@ loadLibraries()
         </template>
       </div>
       <div v-if="!track.effects.effects.length" class="dim small">{{ t('inspector.noEffects') }}</div>
+      </component>
       <button class="danger" @click="removeTrack">{{ t('inspector.removeTrack') }}</button>
     </div>
   </div>
@@ -246,6 +312,11 @@ loadLibraries()
 h3 { margin: 0; font-size: var(--font-md); }
 .small { font-size: var(--font-xs); }
 .add-fx { display: flex; gap: 6px; }
+.chain { display: flex; flex-direction: column; gap: 8px; }
+details.chain { display: block; }
+details.chain > * + * { margin-top: 8px; }
+.tune { display: grid; grid-template-columns: 1fr minmax(90px, auto); gap: 10px; align-items: center; }
+.tune output { font-size: var(--font-sm); color: var(--text-dim); }
 .fx { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
 .fx-head { display: flex; justify-content: space-between; align-items: center; }
 .param { display: grid; grid-template-columns: minmax(110px, 38%) 1fr 48px; align-items: center; gap: 10px; min-height: 28px; font-size: var(--font-sm); }

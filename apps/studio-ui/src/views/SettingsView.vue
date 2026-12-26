@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { api, ApiError } from '../api/client'
@@ -7,6 +7,7 @@ import AboutBox from '../components/AboutBox.vue'
 import AiBadge from '../components/AiBadge.vue'
 import AiChecks from '../components/AiChecks.vue'
 import ChatGptLogin from '../components/ChatGptLogin.vue'
+import InstallClaude from '../components/InstallClaude.vue'
 import { theme } from '../composables/uiPrefs'
 import { currentLocale, LOCALES, setLocale, type LocaleCode } from '../i18n'
 import { useAiStore } from '../stores/ai'
@@ -119,11 +120,19 @@ async function testConnection() {
     const r = await api.post<{ ok: boolean; message: string }>('/settings/llm/test')
     say(r.ok ? t('settings.testOk') : r.message, !r.ok)
   } catch (e) { say(String(e), true) } finally { busy.value = false }
+  void ai.refresh()
 }
+// back from installing something or signing in elsewhere: look again
+const lookAgain = () => { void ai.refresh(); loadAiApps() }
+onMounted(() => window.addEventListener('focus', lookAgain))
+onUnmounted(() => window.removeEventListener('focus', lookAgain))
 
 // --- outside AI apps that may drive the studio over MCP ---
 interface AiApp { id: string; name: string; installed: boolean; connected: boolean }
 const aiApps = ref<AiApp[]>([])
+const loadAiApps = () => {
+  api.get<AiApp[]>('/settings/ai-apps').then((a) => { aiApps.value = a }).catch(() => {})
+}
 const appBusy = ref('')
 const appMessage = ref('')
 
@@ -143,7 +152,7 @@ const locale = ref<LocaleCode>(currentLocale())
 const showAbout = ref(false)
 
 onMounted(async () => {
-  void api.get<AiApp[]>('/settings/ai-apps').then((a) => { aiApps.value = a }).catch(() => {})
+  loadAiApps()
   try {
     settings.value = await api.get<LlmSettings>('/settings/llm')
     void loadModels()
@@ -151,6 +160,13 @@ onMounted(async () => {
   await nextTick()
   if (route.hash) document.getElementById(route.hash.slice(1))?.scrollIntoView()
 })
+
+// where each AI app comes from: the makers' own pages
+const GET: Record<string, string> = {
+  claude: 'https://claude.com/download',
+  chatgpt: 'https://developers.openai.com/codex',
+  antigravity: 'https://antigravity.google/download',
+}
 </script>
 
 <template>
@@ -173,6 +189,12 @@ onMounted(async () => {
           </label>
           <div v-if="provider === p && p !== 'mock' && settings" class="setup">
             <ChatGptLogin v-if="p === 'chatgpt'" @change="onChatGptChange" />
+            <p v-if="p === 'chatgpt' && !ai.blocked" class="note">{{ t('settings.gptWhere') }}
+              <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">{{ t('settings.gptUsage') }}</a></p>
+            <details v-if="p === 'claude_code' && ai.blocked" open>
+              <summary>{{ t('settings.howInstall') }}</summary>
+              <InstallClaude :next="t('settings.installThenTest')" />
+            </details>
             <label v-if="p === 'custom'" class="field">{{ t('settings.baseUrl') }}
               <input v-model="settings.base_url" placeholder="http://localhost:11434/v1" @change="loadModels" />
               <span>{{ t('settings.urlExamples') }}</span></label>
@@ -196,7 +218,7 @@ onMounted(async () => {
             </details>
             <div class="row">
               <button v-if="!PLAN.includes(p)" class="primary" :disabled="busy" @click="save()">{{ t('common.save') }}</button>
-              <button :disabled="busy || ai.blocked" @click="testConnection">{{ t('settings.testConnection') }}</button>
+              <button :disabled="busy || (ai.blocked && p !== 'claude_code')" @click="testConnection">{{ t('settings.testConnection') }}</button>
             </div>
           </div>
         </template>
@@ -210,7 +232,19 @@ onMounted(async () => {
       <p class="note">{{ t('settings.outsideBlurb') }}</p>
       <div v-for="a in aiApps" :key="a.id" class="app">
         <span class="txt"><strong>{{ a.name }}</strong><span class="note">
-          {{ a.connected ? t('settings.aiConnected') : a.installed ? t('settings.aiNotConnected') : t('settings.aiMissing') }}</span></span>
+          {{ a.connected ? t('settings.aiConnected') : a.installed ? t('settings.aiNotConnected') : t('settings.aiMissing') }}</span>
+          <details v-if="!a.installed && !a.connected && a.id === 'claude_code'">
+            <summary>{{ t('settings.howInstall') }}</summary>
+            <InstallClaude :next="t('settings.installBack')" />
+          </details>
+          <details v-else-if="!a.installed && !a.connected && GET[a.id]">
+            <summary>{{ t('settings.howInstall') }}</summary>
+            <ol>
+              <li>{{ t('settings.installGet', { name: a.name }) }}</li>
+              <li>{{ t('settings.installBack') }}</li>
+            </ol>
+            <a :href="GET[a.id]" target="_blank" rel="noopener">{{ t('settings.installPage', { name: a.name }) }}</a>
+          </details></span>
         <button v-if="a.installed || a.connected" :disabled="appBusy !== ''" @click="toggleApp(a)">
           {{ appBusy === a.id ? t('settings.aiBusy') : a.connected ? t('settings.aiDisconnect') : t('settings.aiConnect') }}</button>
       </div>
@@ -255,5 +289,8 @@ legend { padding: 0 0 6px; font-size: var(--font-sm); font-weight: 600; color: v
 .setup { margin: 0 0 8px 20px; padding: 4px 0 4px 16px; border-left: 2px solid var(--accent); display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
 .setup .link { align-self: flex-start; }
 .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.app ol { margin: 6px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.app code { user-select: all; overflow-wrap: anywhere; }
+.app details { font-size: var(--font-sm); }
 .app { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
 </style>

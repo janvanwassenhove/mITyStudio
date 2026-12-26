@@ -26,12 +26,13 @@ from __future__ import annotations
 import logging
 
 from ..models.song import Effect, SongProject, Track
+from . import vocal_sounds
 
 log = logging.getLogger(__name__)
 
 # marks the effects this module manages, so a re-mix replaces them instead of
 # stacking and a user's own effects are left alone
-_AUTO = "auto_mix"
+_AUTO = vocal_sounds.AUTO
 
 # per-track-type level (0-2, 1.0 = unity) and whether it may be panned for
 # width. The lead vocal sits on top; low end and kick stay centred; chordal
@@ -53,27 +54,32 @@ _ROLE = {
 _PAN_SLOTS = [-0.35, 0.35, -0.2, 0.2, -0.5, 0.5]
 
 
-def _auto_effects_for(track_type: str, genre: str) -> list[Effect]:
+# How much of the room each part gets. Everyone stands in the same room (one
+# decay per genre), which makes separate instruments sound like one band.
+# Bass stays dry: low notes in a room turn to mud.
+_ROOM = {"drums": 0.07, "keys": 0.12, "guitar": 0.12, "synth": 0.12,
+         "strings": 0.2, "brass": 0.15}
+
+
+def _auto_effects_for(track_type: str, genre: str,
+                      sung: bool = False) -> list[Effect]:
     """The few effects a role genuinely benefits from — never a stack."""
     spacey = genre in ("ambient", "ballad", "synthwave", "soul")
     fx: list[Effect] = []
-    if track_type == "lead_vocal":
-        fx.append(Effect(effect_type="compressor", params={
-            "threshold_db": -18.0, "ratio": 3.0, "attack_seconds": 0.008,
-            "release_seconds": 0.15, "makeup_db": 3.0, _AUTO: 1}))
-        fx.append(Effect(effect_type="reverb", params={
-            "mix": 0.22 if spacey else 0.15, "decay": 0.55 if spacey else 0.4,
-            _AUTO: 1}))
-    elif track_type == "backing_vocal":
-        fx.append(Effect(effect_type="reverb",
-                         params={"mix": 0.28, "decay": 0.5, _AUTO: 1}))
-    elif track_type == "bass":
+    if track_type in _ROOM and track_type != "drums":
+        # leave the low end to bass and kick, and the words to the singer
+        fx.append(Effect(effect_type="eq", params={
+            "low_gain_db": -9.0, "low_freq": 130.0,
+            "mid_gain_db": -2.5 if sung else 0.0, "mid_freq": 2500.0,
+            "mid_q": 1.0, _AUTO: 1}))
+    if track_type == "bass":
         fx.append(Effect(effect_type="compressor", params={
             "threshold_db": -20.0, "ratio": 4.0, "attack_seconds": 0.02,
             "release_seconds": 0.12, "makeup_db": 2.0, _AUTO: 1}))
-    elif track_type in ("keys", "guitar", "synth", "strings") and spacey:
-        fx.append(Effect(effect_type="reverb",
-                         params={"mix": 0.2, "decay": 0.5, _AUTO: 1}))
+    elif track_type in _ROOM:
+        fx.append(Effect(effect_type="reverb", params={
+            "mix": min(_ROOM[track_type] * (1.6 if spacey else 1.0), 0.3),
+            "decay": 0.5 if spacey else 0.3, _AUTO: 1}))
     elif track_type == "fx":
         fx.append(Effect(effect_type="reverb",
                          params={"mix": 0.35, "decay": 0.7, _AUTO: 1}))
@@ -92,6 +98,7 @@ def apply_default_mix(project: SongProject) -> list[str]:
     genre = genre_profile(project).family
     log_lines: list[str] = []
     pan_i = 0
+    sung = any(t.track_type == "lead_vocal" for t in project.tracks)
     for t in project.tracks:
         role = _ROLE.get(t.track_type)
         if role is None:
@@ -104,7 +111,16 @@ def apply_default_mix(project: SongProject) -> list[str]:
         else:
             t.pan = 0.0
         kept = _strip_auto(t)
-        t.effects.effects = kept + _auto_effects_for(t.track_type, genre)
+        if t.track_type in ("lead_vocal", "backing_vocal"):
+            vocal_sounds.put_on(project, t, t.vocal_sound)
+            if t.track_type == "backing_vocal" and not t.vocal_sound:
+                # behind the lead: more room around it
+                for e in t.effects.effects:
+                    if e.effect_type == "reverb" and e.params.get(_AUTO):
+                        e.params["mix"] = min(e.params["mix"] * 2, 0.35)
+        else:
+            t.effects.effects = kept + _auto_effects_for(t.track_type, genre,
+                                                          sung)
         log_lines.append(f"{t.name}: vol {t.volume:g}, pan {t.pan:g}"
                          + (f", +{len(t.effects.effects) - len(kept)} fx"
                             if len(t.effects.effects) > len(kept) else ""))

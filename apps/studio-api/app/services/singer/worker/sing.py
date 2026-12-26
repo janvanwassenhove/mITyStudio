@@ -1,11 +1,17 @@
-"""Singing worker: runs in its own Python environment, one process per render.
+"""Singing worker: runs in its own Python environment and process.
 
-    python sing.py <models dir> <jobs.json>
+    python sing.py <models dir> <jobs.json>     sing and stop
+    python sing.py <models dir> --serve         a jobs file per line on stdin
+
+When it serves, the models wait in ordinary memory between renders (the
+graphics card is free then), because loading takes longer than singing a line.
+It stops by itself when nothing is asked for a while or the app closes.
 
 1. LAION's MIDI-singing model (ACE-Step 1.5 XL) sings the notes and words,
    coloured by a few seconds of the reference voice; several takes per phrase.
-2. Whisper and a pitch tracker judge the takes; the best one stays.
-3. SoulX-Singer turns that take into the reference voice itself.
+2. Whisper and a pitch tracker judge the takes.
+3. SoulX-Singer turns the best ones into the reference voice itself, with the
+   pitch drawn towards the written notes when asked (autotune).
 
 Prints one JSON object per line: {"event": "progress"|"done"|"error", ...}.
 All models come from the pinned files in models.json. Nothing is uploaded.
@@ -14,7 +20,10 @@ from __future__ import annotations
 
 import gc
 import json
+import os
+import queue
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -26,6 +35,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]),   # takes.py
 
 import librosa  # noqa: E402
 import numpy as np  # noqa: E402
+import psutil  # noqa: E402
 import pyworld  # noqa: E402
 import soundfile as sf  # noqa: E402
 import takes  # noqa: E402
@@ -39,6 +49,10 @@ VOICE = {"male": "male warm baritone", "female": "female lyric soprano"}
 STEPS = 25          # more steps were not audibly better in the listening test
 STARTED = time.time()
 TAIL = 0.8          # seconds of silence kept after the last note
+VERSIONS = 3        # best takes kept per phrase, for the user to choose from
+IDLE = 300          # seconds without work before a serving worker stops
+SPARE_RAM = 6e9     # leave this much memory to the user's other programs
+SERVE = "--serve" in sys.argv
 _real_stdout = sys.stdout
 sys.stdout = sys.stderr   # libraries print; stdout carries only our events
 
@@ -66,6 +80,58 @@ def free() -> None:
     # torch also keeps the RAM that streamed blocks used (4 GB); give it back
     if hasattr(torch._C, "_host_emptyCache"):
         torch._C._host_emptyCache()
+
+
+def leave_card(model) -> None:
+    """weight_norm keeps the weights it computed as an ordinary attribute,
+    which .to() forgets. They are computed again at the next use."""
+    if isinstance(model, torch.nn.Module):
+        for part in model.modules():
+            for name, value in list(vars(part).items()):
+                if torch.is_tensor(value) and value.is_cuda:
+                    setattr(part, name, value.cpu())
+
+
+class Shelf:
+    """Models that wait in ordinary memory until they are needed again.
+
+    Weights made or moved in inference mode cannot be moved outside it, so
+    both happen in normal mode, whoever asks."""
+
+    def __init__(self) -> None:
+        self.models: dict = {}
+
+    @torch.inference_mode(False)
+    @torch.no_grad()
+    def take(self, name: str, load):
+        found = self.models.get(name)
+        if found is None:
+            return load()
+        for m in found if isinstance(found, tuple) else (found,):
+            m.to(DEV)
+        return found
+
+    @torch.inference_mode(False)
+    @torch.no_grad()
+    def back(self, name: str, model) -> None:
+        if SERVE and (name in self.models
+                      or psutil.virtual_memory().available > SPARE_RAM + 3e9):
+            for m in model if isinstance(model, tuple) else (model,):
+                m.to("cpu")
+                leave_card(m)
+            self.models[name] = model
+        free()
+
+    def tidy(self) -> None:
+        """Between renders: the user's other programs come first."""
+        if psutil.virtual_memory().available < SPARE_RAM:
+            self.models.clear()
+        free()
+
+
+shelf = Shelf()
+known: dict = {}       # small results that never change (reference latents)
+later: list = []       # versions that still have to get their voice
 
 
 # --- step 1: singing ---------------------------------------------------------
@@ -109,6 +175,28 @@ def load_bridge():
         q.weight, q.bias, detok, refiner, context, 1).to(DEV).eval()
 
 
+def read_songs(jobs: list[dict]):
+    """encode(), but what was read before is remembered: singing a line again
+    asks for the same words and notes."""
+    seen = known.setdefault("songs", {})
+
+    def key(j: dict) -> str:
+        return json.dumps([j.get(k) for k in (
+            "lyrics", "notes", "lang", "bpm", "gender", "mood", "style",
+            "ref")] + [Path(j["ref"]).stat().st_mtime if j.get("ref") else 0])
+    new = [j for j in jobs if key(j) not in seen]
+    if new:
+        if len(seen) > 200:
+            seen.clear()
+            new = jobs
+        known["blank"] = encode(new)
+        for j in new:
+            seen[key(j)] = {k: j[k] for k in ("dur", "T", "src", "cond")}
+    for j in jobs:
+        j.update(seen[key(j)])
+    return known["blank"]
+
+
 @torch.inference_mode()
 def encode(jobs: list[dict]):
     import midi_dsp_synth as synth
@@ -117,9 +205,9 @@ def encode(jobs: list[dict]):
         AceStepConditionEncoder
     from transformers import AutoModel, AutoTokenizer
 
-    vae = load_vae()
-    tok25, bridge = load_bridge()
-    refs: dict[str, torch.Tensor] = {}
+    vae = shelf.take("vae", load_vae)
+    tok25, bridge = shelf.take("bridge", load_bridge)
+    refs = known.setdefault("refs", {})
     stamp("melody models loaded")
 
     def latent(stereo: np.ndarray) -> torch.Tensor:
@@ -139,26 +227,34 @@ def encode(jobs: list[dict]):
                 w = load_reference(j["ref"], 48000)
                 refs[j["ref"]] = latent(np.stack([w, w]))[:, :300].cpu()
             j["ref_z"] = refs[j["ref"]]
+    shelf.back("vae", vae)
+    shelf.back("bridge", (tok25, bridge))
     del vae, tok25, bridge
     free()
 
     stamp("melodies read")
     tk = AutoTokenizer.from_pretrained(ACE, subfolder="tokenizer")
-    te = AutoModel.from_pretrained(
-        ACE, subfolder="text_encoder", torch_dtype=BF).to(DEV).eval()
-    ce = AceStepConditionEncoder.from_config(
-        AceStepConditionEncoder.load_config(ACE, subfolder="condition_encoder"))
-    ce.load_state_dict({k: v.float() for k, v in
-                        load_pt(HOME / "laion/cond_enc_bf16.pt").items()},
-                       strict=True)
-    ce = ce.to(DEV, torch.float32).eval()
+
+    def load_text():
+        te = AutoModel.from_pretrained(
+            ACE, subfolder="text_encoder", torch_dtype=BF).to(DEV).eval()
+        ce = AceStepConditionEncoder.from_config(
+            AceStepConditionEncoder.load_config(
+                ACE, subfolder="condition_encoder"))
+        ce.load_state_dict({k: v.float() for k, v in
+                            load_pt(HOME / "laion/cond_enc_bf16.pt").items()},
+                           strict=True)
+        return te, ce.to(DEV, torch.float32).eval()
+    te, ce = shelf.take("text", load_text)
     stamp("text models loaded")
     null = ce.null_condition_emb.clone().to(BF).cpu()
     silence = ce.silence_latent.clone()
     for j in jobs:
         key = synth.analyze_midi_notes(j["notes"], j["gender"])["keyscale"]
+        # the wording the model was trained with: "<style> performance, ..."
         caption = (
-            "Dry close-mic studio solo a cappella singing voice, "
+            (f"{j['style']} performance, " if j.get("style") else "")
+            + "Dry close-mic studio solo a cappella singing voice, "
             f"{VOICE[j['gender']]}, {LANG[j['lang']]} vocal performance, clear "
             "expressive human singing voice"
             + (" matching reference singer timbre" if j.get("ref") else "")
@@ -183,59 +279,80 @@ def encode(jobs: list[dict]):
             refer_audio_order_mask=torch.zeros(1, device=DEV, dtype=torch.long))
         j["cond"] = hidden.to(BF).cpu()
     silence = silence.to(BF).cpu()
+    shelf.back("text", (te, ce))
     del te, ce
     free()
     return null, silence
 
 
-def load_dit():
+class Dit:
     """The 8 GB model. Blocks that do not fit on the card stay in RAM and
-    visit it one at a time, so an 8 GB card is enough."""
-    from accelerate import init_empty_weights
-    from diffusers import AceStepTransformer1DModel
-    cfg = AceStepTransformer1DModel.load_config(ACE, subfolder="transformer")
-    with init_empty_weights():
-        m = AceStepTransformer1DModel.from_config(cfg)
-    m.load_state_dict({k: v.to(BF) for k, v in
-                       load_pt(HOME / "laion/dit_full_bf16.pt").items()},
-                      strict=True, assign=True)
-    m.eval()
-    blocks = next(v for v in m.children()
-                  if isinstance(v, torch.nn.ModuleList) and len(v) == 32)
-    for c in m.children():
-        if c is not blocks:
-            c.to(DEV)
-    for p in m.parameters(recurse=False):
-        p.data = p.data.to(DEV)
-    size = sum(p.numel() * p.element_size() for p in blocks[0].parameters())
-    # Leave working memory free. When the card is full Windows quietly moves
-    # data to system memory, and everything takes several times as long.
-    room = torch.cuda.mem_get_info()[0] - 2.3e9
-    resident = int(np.clip(room // size, 0, 32))
-    for i, b in enumerate(blocks):
-        if i < resident:
-            b.to(DEV)
-            continue
-        home = [(p, p.data.pin_memory()) for p in b.parameters()]
-        for p, h in home:
-            p.data = h
+    visit it one at a time, so an 8 GB card is enough. The weights are mapped
+    from the file, so waiting costs hardly any memory of its own."""
 
-        def enter(mod, args, home=home):
-            for p, h in home:
+    def __init__(self) -> None:
+        from accelerate import init_empty_weights
+        from diffusers import AceStepTransformer1DModel
+        cfg = AceStepTransformer1DModel.load_config(ACE, subfolder="transformer")
+        with init_empty_weights():
+            m = AceStepTransformer1DModel.from_config(cfg)
+        m.load_state_dict({k: v.to(BF) for k, v in
+                           load_pt(HOME / "laion/dit_full_bf16.pt").items()},
+                          strict=True, assign=True)
+        self.model = m.eval()
+        self.blocks = next(v for v in m.children()
+                           if isinstance(v, torch.nn.ModuleList)
+                           and len(v) == 32)
+        inside = {id(p) for p in self.blocks.parameters()}
+        self.rest = [[p, p.data] for p in m.parameters() if id(p) not in inside]
+        self.home = [[[p, p.data] for p in b.parameters()] for b in self.blocks]
+        self.streams = [False] * len(self.blocks)
+        for i, b in enumerate(self.blocks):
+            b.register_forward_pre_hook(lambda *_a, i=i: self._enter(i))
+            b.register_forward_hook(lambda *_a, i=i: self._leave(i))
+
+    def _enter(self, i: int) -> None:
+        if self.streams[i]:
+            for p, h in self.home[i]:
                 p.data = h.to(DEV, non_blocking=True)
 
-        def leave(mod, args, out, home=home):
-            for p, h in home:
+    def _leave(self, i: int) -> None:
+        if self.streams[i]:
+            for p, h in self.home[i]:
                 p.data = h
-        b.register_forward_pre_hook(enter)
-        b.register_forward_hook(leave)
-    for name, buf in list(m.named_buffers()):
-        if buf.device.type != "cuda":
-            owner, _, leaf = name.rpartition(".")
-            setattr(m.get_submodule(owner), leaf, buf.to(DEV))
-    free()
-    stamp(f"singing model loaded, {resident} of 32 blocks on the card")
-    return m
+
+    def to(self, where) -> "Dit":
+        if str(where) == "cpu":
+            for p, h in [*self.rest, *(x for b in self.home for x in b)]:
+                p.data = h
+            return self
+        for p, h in self.rest:
+            p.data = h.to(DEV)
+        for name, buf in list(self.model.named_buffers()):
+            if buf.device.type != "cuda":
+                owner, _, leaf = name.rpartition(".")
+                setattr(self.model.get_submodule(owner), leaf, buf.to(DEV))
+        size = sum(h.numel() * h.element_size() for _, h in self.home[0])
+        # Leave working memory free. When the card is full Windows quietly
+        # moves data to system memory, and everything takes several times as
+        # long.
+        room = torch.cuda.mem_get_info()[0] - 2.3e9
+        resident = int(np.clip(room // size, 0, len(self.blocks)))
+        for i, block in enumerate(self.home):
+            self.streams[i] = i >= resident
+            for x in block:
+                if not self.streams[i]:
+                    x[0].data = x[1].to(DEV)
+                elif not x[1].is_pinned():
+                    x[1] = x[1].pin_memory()
+                    x[0].data = x[1]
+        free()
+        stamp(f"singing model loaded, {resident} of 32 blocks on the card")
+        return self
+
+
+def load_dit() -> Dit:
+    return Dit().to(DEV)
 
 
 @torch.inference_mode()
@@ -275,6 +392,17 @@ def pitch(w: np.ndarray, sr: int, period_ms: float) -> np.ndarray:
     return f0.astype(np.float32)
 
 
+def load_ears():
+    """Whisper in half precision: half the memory, twice as fast to move."""
+    import whisper
+    m = whisper.load_model(str(HOME / "whisper/large-v3-turbo.pt"),
+                           device="cpu").half()
+    for x in m.modules():            # these compute in full precision
+        if isinstance(x, torch.nn.LayerNorm):
+            x.float()
+    return m.to(DEV)
+
+
 def judge(whisper_model, wav48: np.ndarray, j: dict) -> dict:
     w = librosa.resample(wav48.mean(0), orig_sr=48000, target_sr=16000)
     heard = whisper_model.transcribe(
@@ -282,13 +410,14 @@ def judge(whisper_model, wav48: np.ndarray, j: dict) -> dict:
         condition_on_previous_text=False)["text"].strip()
     rms = librosa.feature.rms(y=w, frame_length=640, hop_length=160)[0]
     level = 20 * np.log10(rms / max(np.percentile(rms, 95), 1e-6) + 1e-6)
-    wer, dropped = takes.compare_words(" ".join(j["lyrics"]), heard)
+    wer, dropped, extra = takes.compare_words(" ".join(j["lyrics"]), heard)
     cents = takes.pitch_error_cents(pitch(w, 16000, 10.0), j["notes"])
     silent = takes.silent_share(level, j["notes"])
     return {"wer": round(wer, 3), "cents": round(cents, 1),
             "silent": round(silent, 3), "heard": heard,
-            "dropped": dropped,
-            "penalty": round(takes.penalty(wer, cents, silent), 1)}
+            "dropped": dropped, "extra": extra,
+            "penalty": round(takes.penalty(wer, cents, silent,
+                                           dropped + extra), 1)}
 
 
 # --- step 3: the voice itself ------------------------------------------------
@@ -343,14 +472,20 @@ def load_svc():
 
 
 @torch.inference_mode()
-def convert(svc, wav24: np.ndarray, ref: str) -> np.ndarray:
-    voice = load_reference(ref, 24000)
-
-    def tensors(w):
-        f0 = pitch(w, 24000, 20.0)          # the model reads pitch at 50 Hz
-        return (torch.from_numpy(w.astype(np.float32))[None].to(DEV),
-                torch.from_numpy(f0)[None].to(DEV))
-    (pw, pf), (gw, gf) = tensors(voice), tensors(wav24)
+def convert(svc, wav24: np.ndarray, ref: str, notes: list[dict] | None = None,
+            tune: float = 0.0) -> np.ndarray:
+    # the model reads pitch at 50 Hz
+    voices = known.setdefault("voices", {})
+    who = (ref, Path(ref).stat().st_mtime)
+    if who not in voices:
+        voice = load_reference(ref, 24000)
+        voices[who] = voice, pitch(voice, 24000, 20.0)
+    f0 = pitch(wav24, 24000, 20.0)
+    if notes and tune:
+        f0 = takes.tune_f0(f0, 0.02, notes, tune)
+    (pw, pf), (gw, gf) = (
+        [torch.from_numpy(x.astype(np.float32))[None].to(DEV) for x in pair]
+        for pair in (voices[who], (wav24, f0)))
     out, _ = svc.infer(pw, gw, pf, gf, auto_shift=False, pitch_shift=0,
                        n_steps=32, cfg=3, use_fp16=True)
     return out.squeeze().float().cpu().numpy()
@@ -358,12 +493,69 @@ def convert(svc, wav24: np.ndarray, ref: str) -> np.ndarray:
 
 # --- the whole render --------------------------------------------------------
 
-def save(path: str, w24: np.ndarray) -> None:
+def save(path: str | Path, w24: np.ndarray) -> None:
     """Complete files only: the app takes any file it finds as finished."""
     w = librosa.resample(w24, orig_sr=24000, target_sr=44100)
     part = Path(path).with_suffix(".part.wav")
     sf.write(part, w, 44100)
     part.replace(path)
+
+
+def keep_raw(j: dict, best: list[tuple[dict, np.ndarray]]) -> None:
+    """The takes before they got their voice, so that another amount of
+    autotune does not need the singing again, and what was heard in them."""
+    if not j.get("raw"):
+        return
+    raw = Path(j["raw"])
+    for k, (_, w) in enumerate(best):
+        sf.write(takes.version_path(raw, k), w, 24000)
+    part = raw.with_suffix(".part.json")
+    part.write_text(json.dumps({"gender": j["gender"], "notes": j["notes"],
+                                "versions": [v for v, _ in best]}),
+                    encoding="utf-8")
+    part.replace(raw.with_suffix(".json"))
+
+
+def give_voice(j: dict, svc, k: int, w: np.ndarray, notes) -> None:
+    if svc is not None and j.get("ref"):
+        w = convert(svc, w, j["ref"], notes, j.get("tune", 0.0))
+    save(takes.version_path(Path(j["out"]), k), w)
+
+
+def voice_only(j: dict, svc) -> None:
+    """Raw takes that only need a voice: other autotune, or a recording."""
+    if "src" in j:
+        w, _ = librosa.load(j["src"], sr=24000, mono=True)
+        save(j["out"], convert(svc, w, j["ref"]))
+        return
+    raw = Path(j["raw"])
+    info = json.loads(raw.with_suffix(".json").read_text(encoding="utf-8"))
+    # what the song uses comes first, and the best of those last: that is the
+    # file by which the app knows that the phrase is there
+    use = sorted({0, *j.get("picks", [])}, reverse=True)
+    for k in range(len(info["versions"])):
+        if k not in use:
+            later.append((j, k, info["notes"]))
+    for k in use:
+        if k < len(info["versions"]):
+            give_voice(j, svc, k, read_raw(raw, k), info["notes"])
+
+
+def read_raw(raw: Path, k: int) -> np.ndarray:
+    return sf.read(takes.version_path(raw, k), dtype="float32")[0]
+
+
+def finish_versions(interrupted=lambda: False) -> None:
+    """The versions nobody waits for, once the result has been delivered."""
+    svc = None
+    while later and not interrupted():
+        j, k, notes = later.pop(0)
+        if takes.version_path(Path(j["out"]), k).exists():
+            continue
+        svc = svc or shelf.take("svc", load_svc)
+        give_voice(j, svc, k, read_raw(Path(j["raw"]), k), notes)
+    if svc is not None:
+        shelf.back("svc", svc)
 
 
 def prepare(j: dict) -> None:
@@ -377,91 +569,146 @@ def prepare(j: dict) -> None:
 
 
 def run(spec: dict) -> None:
-    if "src" in spec["jobs"][0]:      # a recorded take: only the voice changes
-        svc = load_svc()
-        for j in spec["jobs"]:
-            w, _ = librosa.load(j["src"], sr=24000, mono=True)
-            save(j["out"], convert(svc, w, j["ref"]))
+    ready = [j for j in spec["jobs"] if "src" in j or j.get("sung")]
+    jobs = [j for j in spec["jobs"] if j not in ready]
+    if jobs:
+        sing(jobs, spec)
+    if ready:
+        svc = shelf.take("svc", load_svc)
+        for i, j in enumerate(ready):
+            voice_only(j, svc)
             say("done", out=j["out"])
-        return
-    import whisper
-    jobs = spec["jobs"]
+            say("progress", stage="voice", value=round((i + 1) / len(ready), 3))
+        shelf.back("svc", svc)
+
+
+def sing(jobs: list[dict], spec: dict) -> None:
     for j in jobs:
         prepare(j)
-        j["best"] = None
+        j["all"] = []
     say("progress", stage="prepare", value=0.03)
-    null, silence = encode(jobs)
+    null, silence = read_songs(jobs)
     todo, seed, rounds = jobs, spec.get("seed", 1), spec.get("rounds", 2)
     per_round = spec.get("takes", 2)
     for r in range(rounds):
         base, width = (0.10, 0.55) if r == 0 else (0.72, 0.10)
-        dit = load_dit()
+        dit = shelf.take("dit", load_dit)
         say("progress", stage="sing", value=base)
         sung = []
         for i, j in enumerate(todo):
             for k in range(per_round):
                 # another take starts from other noise, so it sounds different
-                sung.append((j, sample(dit, j, null, silence,
+                sung.append((j, sample(dit.model, j, null, silence,
                                        seed + k + 1000 * j.get("take", 0))))
                 say("progress", stage="sing",
                     value=round(base + width * len(sung)
                                 / (len(todo) * per_round), 3))
         seed += per_round
+        shelf.back("dit", dit)
         del dit
         free()
-        vae = load_vae()
+        vae = shelf.take("vae", load_vae)
         audio = []
         with torch.inference_mode():
             for j, z in sung:
                 w = vae.decode(z.to(DEV).transpose(1, 2)).sample.float()[0]
                 audio.append((j, w.cpu().numpy()))
+        shelf.back("vae", vae)
         del vae
         free()
         stamp("takes decoded")
-        ears = whisper.load_model(str(HOME / "whisper/large-v3-turbo.pt"),
-                                  device="cuda")
+        ears = shelf.take("ears", load_ears)
         stamp("listening")
         for j, w in audio:
             w = w / max(float(np.abs(w).max()), 1e-6) * 0.89
             verdict = judge(ears, w, j)
-            j.setdefault("verdicts", []).append(verdict)
-            if j["best"] is None or verdict["penalty"] < j["best"][0]["penalty"]:
-                j["best"] = (verdict, w)
+            j["all"].append((verdict, librosa.resample(
+                w.mean(0), orig_sr=48000, target_sr=24000)))
+        shelf.back("ears", ears)
         del ears
         free()
         say("progress", stage="judge", value=0.70 if r == 0 else 0.84)
+        for j in todo:
+            j["all"].sort(key=lambda x: x[0]["penalty"])
         todo = [j for j in jobs if not takes.good_enough(
-            *(j["best"][0][k] for k in ("wer", "cents", "silent", "dropped")))]
+            *(j["all"][0][0][k] for k in ("wer", "cents", "silent", "dropped",
+                                          "extra")))]
         if not todo:
             break
 
-    svc = load_svc() if any(j.get("ref") for j in jobs) else None
+    svc = shelf.take("svc", load_svc) if any(j.get("ref") for j in jobs) else None
     stamp("voice model loaded")
     for i, j in enumerate(jobs):
-        verdict, w = j["best"]
-        w = librosa.resample(w.mean(0), orig_sr=48000, target_sr=24000)
-        stamp("converting")
-        if svc is not None and j.get("ref"):
-            w = convert(svc, w, j["ref"])
-        save(j["out"], w)
-        say("done", out=j["out"], gender=j["gender"], verdict=verdict,
-            tries=len(j["verdicts"]))
+        # the best first; the others only when they are worth choosing
+        best = [x for k, x in enumerate(j["all"])
+                if k == 0 or takes.usable(x[0])][:VERSIONS]
+        if not j.get("raw"):
+            best = best[:1]
+        keep_raw(j, best)
+        give_voice(j, svc, 0, best[0][1], j["notes"])
+        later.extend((j, k, j["notes"]) for k in range(1, len(best)))
+        say("done", out=j["out"], gender=j["gender"], verdict=best[0][0],
+            tries=len(j["all"]))
         say("progress", stage="voice", value=round(0.86 + 0.14 * (i + 1)
                                                    / len(jobs), 3))
+    if svc is not None:
+        shelf.back("svc", svc)
+    stamp("done")
 
 
-if __name__ == "__main__":
+def one(path: str) -> bool:
     try:
         if not torch.cuda.is_available():
             raise RuntimeError("no NVIDIA graphics card available")
-        run(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")))
+        run(json.loads(Path(path).read_text(encoding="utf-8")))
+        if not SERVE:
+            finish_versions()
         say("finished", peak_gb=round(torch.cuda.max_memory_allocated() / 1e9, 2))
+        return True
     except torch.cuda.OutOfMemoryError:
         traceback.print_exc()
         say("error", code="gpu_memory", message="the graphics card ran out of "
             "memory; close other programs that use it and try again")
-        sys.exit(1)
-    except Exception as e:  # noqa: BLE001 — reported to the backend
+    except Exception as e:  # noqa: BLE001 - reported to the backend
         traceback.print_exc()
         say("error", code="failed", message=f"{type(e).__name__}: {e}")
-        sys.exit(1)
+    return False
+
+
+def serve() -> None:
+    lines: queue.Queue = queue.Queue()
+    # Libraries look at the standard input while they load, and on Windows
+    # that waits until a pending read of it is done: forever. So listen on a
+    # copy and give them an empty one.
+    jobs = os.fdopen(os.dup(0), encoding="utf-8")
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+
+    def listen() -> None:
+        for line in jobs:
+            lines.put(line.strip())
+        lines.put(None)                 # the app closed
+    threading.Thread(target=listen, daemon=True).start()
+    while True:
+        try:
+            path = lines.get(timeout=IDLE)
+        except queue.Empty:
+            return
+        # after a failure start clean: half a model may be on the card
+        if path is None or not one(path):
+            return
+        try:
+            finish_versions(interrupted=lambda: not lines.empty())
+        except Exception:  # noqa: BLE001 - the result itself is there
+            traceback.print_exc()
+            return
+        shelf.tidy()
+        stamp("waiting")
+
+
+if __name__ == "__main__":
+    if SERVE:
+        serve()
+    else:
+        sys.exit(0 if one(sys.argv[2]) else 1)

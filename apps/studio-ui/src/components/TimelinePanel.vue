@@ -634,6 +634,7 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
             <div class="lane ruler" role="slider" tabindex="0" :aria-label="$t('timeline.position')"
                  aria-valuemin="0" :aria-valuemax="Math.round(manifest.duration_seconds)"
                  :aria-valuenow="Math.round(playback.playhead)"
+                 :aria-valuetext="$t('transport.bar') + ' ' + (Math.floor(playback.playhead * manifest.bpm / 60 / manifest.beats_per_bar) + 1)"
                  :style="{ width: contentWidth + 'px' }" @pointerdown="scrubStart" @keydown="rulerKey">
               <div v-for="b in bars" :key="b.label" class="bar-tick" :style="{ left: b.x + 'px' }">
                 <span class="bar-num">{{ b.label }}</span>
@@ -681,10 +682,11 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
                       @click.stop="toggleSolo(tl.track.track_id)">S</button>
               <input class="mini-vol" type="range" min="0" max="1.5" step="0.01" :title="$t('timeline.volume')"
                      :aria-label="$t('mixer.volumeOf', { name: tl.track.name })"
+                     :aria-valuetext="Math.round((projTrack(tl.track.track_id)?.volume ?? 1) * 100) + '%'"
                      :value="projTrack(tl.track.track_id)?.volume ?? 1"
                      @click.stop
                      @input="setVolume(tl.track.track_id, Number(($event.target as HTMLInputElement).value))" />
-              <button class="mini" :title="$t('timeline.instrumentFx')" :aria-label="$t('timeline.instrumentFx')"
+              <button class="mini" :title="$t('timeline.instrumentFx')" :aria-label="$t('timeline.instrumentFx') + ', ' + tl.track.name"
                       @click.stop="studio.openTrackInspector(tl.track.track_id)"><SlidersHorizontal class="icon" :size="14" aria-hidden="true" /></button>
               <button class="mini" aria-haspopup="menu" :title="$t('ctx.more', { name: tl.track.name })"
                       :aria-label="$t('ctx.more', { name: tl.track.name })"

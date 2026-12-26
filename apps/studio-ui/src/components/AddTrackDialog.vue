@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import type { VoiceProfile } from '../api/types'
 import { Play } from 'lucide-vue-next'
 import { useStudioStore } from '../stores/studio'
+import { useVocalOptions } from '../composables/vocalOptions'
 import BaseDialog from './BaseDialog.vue'
 import TrackIcon from './TrackIcon.vue'
 
@@ -77,7 +78,8 @@ async function auditionPreset() {
 }
 const lyricsText = ref('')
 const voice = ref('demo:female')   // a profile's id, or demo:<gender>
-const vocalStyle = ref<'sing' | 'rap' | 'soft' | 'powerful'>('sing')
+const vocalGenre = ref('')   // '' = the one that fits the song
+const vocalOptions = useVocalOptions()
 
 // duet support: which lyric sections does this voice sing?
 const lyricSections = computed(() => {
@@ -122,7 +124,7 @@ async function add() {
         voice_profile_id: isVocal.value && !voice.value.startsWith('demo:') && voice.value ? voice.value : null,
         demo_voice: isVocal.value && voice.value.startsWith('demo:') ? voice.value.slice(5) : '',
         lyrics: isVocal.value && lines.length ? lines : null,
-        vocal_style: vocalStyle.value,
+        vocal_genre: vocalGenre.value,
         sections: isVocal.value && !lines.length && selectedSections.value.length < lyricSections.value.length
           ? selectedSections.value : null,
       })
@@ -188,12 +190,12 @@ async function add() {
 
         <template v-if="isVocal">
           <label class="field">
-            {{ t('addTrack.style') }}
-            <select v-model="vocalStyle">
-              <option value="sing">{{ t('addTrack.styleSing') }}</option>
-              <option value="soft">{{ t('addTrack.styleSoft') }}</option>
-              <option value="powerful">{{ t('addTrack.stylePowerful') }}</option>
-              <option value="rap">{{ t('addTrack.styleRap') }}</option>
+            {{ t('inspector.vocalStyle') }}
+            <select v-model="vocalGenre">
+              <option value="">{{ t('vocal.fitsSong', {
+                name: t('vocal.genre.' + (vocalOptions?.suggested_style || 'neutral')) }) }}</option>
+              <option value="neutral">{{ t('vocal.genre.neutral') }}</option>
+              <option v-for="s in vocalOptions?.styles ?? []" :key="s" :value="s">{{ t('vocal.genre.' + s) }}</option>
             </select>
           </label>
           <label class="field">

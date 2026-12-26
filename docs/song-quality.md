@@ -193,6 +193,13 @@ characteristics (tempo range, groove, instrumentation, structure). Without this
 the loop in §6 has nothing to optimise against and "self-improvement" is
 theatre.
 
+**The sound of the band** (December 2026). `sf2_parser.find_best_soundfont`
+chooses per genre: jazz guitar and brushes are not a distorted guitar and a
+rock kit. A complete, well-recorded bank wins from a small one, so the band also
+sounds like one band. `mixing.py` gives every part the same room, keeps the low
+end for bass and kick and leaves space for the words. The export aims at -14 dB
+loudness with a look-ahead limiter. A sound the user chose is never replaced.
+
 **R5 — Objective mix targets, not opinions.** Give the critic concrete numbers
 (per-stem headroom, vocal-above-bed margin, no clipping) so its judgments are
 checkable, plus a hard cap on effects per track to stop it slathering.

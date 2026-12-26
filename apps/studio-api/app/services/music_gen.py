@@ -685,12 +685,20 @@ def generate_vocal_melody(project: SongProject, section: Section,
     # every scale note a melody may use, low to high
     ladder = [m for m in range(center - 7, center + 11) if m % 12 in scale]
 
+    swing = genre_profile(project).swing
+
+    def swung(beat: float) -> float:
+        """The voice swings along with the drums."""
+        return beat + (swing if abs(beat % 1 - 0.5) < 0.01 else 0.0)
+
     def grid(beat: float) -> float:
         """Lines start on a beat, however the bars are divided over them."""
         return float(round(beat)) if slot >= 2 else beat
 
     for li, (line, syls) in enumerate(lines):
-        rng = random.Random(f"{project.id}:{kind}:{li}:vocal")
+        rng = random.Random(f"{project.id}:{kind}:{li}:vocal"
+                            + (f":{project.lyrics.tune}" if project.lyrics.tune
+                               else ""))
         line_start = grid(li * slot)
         room = (length if li == len(lines) - 1 else grid((li + 1) * slot)) \
             - line_start
@@ -776,7 +784,8 @@ def generate_vocal_melody(project: SongProject, section: Section,
                     [min(choice, key=lambda m: abs(m - pitch))]
                 if k:
                     pitch = min(near, key=lambda m: (abs(m - goal), m))
-                _note(notes, pitch, beat, dur * 0.95,
+                start = swung(beat)
+                _note(notes, pitch, start, (swung(beat + dur) - start) * 0.95,
                       92 + int(20 * section.energy)
                       + (6 if stresses[a + k] else 0),
                       rng, length, 0.012, syllable=syls[a + k])

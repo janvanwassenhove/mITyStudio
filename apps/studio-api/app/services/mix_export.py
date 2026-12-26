@@ -24,10 +24,14 @@ from . import asset_repo, project_repo, vocal_engine
 from .audio_io import AudioReadError, read_audio, resample_linear, to_stereo, write_wav
 from .capabilities import ffmpeg_path
 from .render import sample_renderer, soundfont_renderer
-from .render.effects import apply_effect_chain
+from .render.effects import apply_effect_chain, limit, loudness
+from .render.stem_effects import stem_as_heard
 from .render.soundfont_renderer import SAMPLE_RATE, track_fingerprint
 
 log = logging.getLogger(__name__)
+
+LOUDNESS = -14.0      # dB, what the streaming services play music at
+CEILING = 0.94        # highest peak in the file
 
 
 class ExportJob(BaseModel):
@@ -126,13 +130,12 @@ def mixdown(project: SongProject, job: ExportJob) -> np.ndarray:
                 job.errors.append(f"stem missing on disk: {stem.path}")
                 continue
             try:
+                path, fx_warnings = stem_as_heard(project, track, stem)
                 data, rate = read_audio(path)
             except AudioReadError as e:
                 job.errors.append(str(e))
                 continue
-            data = to_stereo(data)
-            data = resample_linear(data, rate, SAMPLE_RATE)
-            data, fx_warnings = apply_effect_chain(data, SAMPLE_RATE, track.effects)
+            data = resample_linear(to_stereo(data), rate, SAMPLE_RATE)
             job.warnings.extend(f"{track.name}: {w}" for w in fx_warnings)
             # volume + constant-power pan
             data = data * track.volume
@@ -154,17 +157,20 @@ def mixdown(project: SongProject, job: ExportJob) -> np.ndarray:
     master, master_warnings = apply_effect_chain(
         master, SAMPLE_RATE, project.mix_settings.master_effects)
     job.warnings.extend(f"master: {w}" for w in master_warnings)
-    master *= project.mix_settings.master_volume
+    settings = project.mix_settings
+    if settings.normalize:
+        # about as loud as other music. Without the limiter the peaks decide
+        # how loud it can be.
+        gain = 10 ** ((LOUDNESS - loudness(master, SAMPLE_RATE)) / 20)
+        master *= float(np.clip(gain, 0.25, 4.0))
+    master *= settings.master_volume
     peak = float(np.max(np.abs(master)))
-    if project.mix_settings.normalize and peak > 0:
-        target = 0.94
-        if peak > target:
-            master *= target / peak
-            job.warnings.append(f"master normalized (peak was {peak:.2f})")
-    elif project.mix_settings.limiter and peak > 0.99:
-        master = np.tanh(master * 0.9) / np.tanh(0.9)
-        job.warnings.append("soft limiter applied to prevent clipping")
-    return master
+    if peak > CEILING:
+        if settings.limiter:
+            master = limit(master, SAMPLE_RATE, CEILING)
+        elif settings.normalize:
+            master *= CEILING / peak
+    return master.astype(np.float32)
 
 
 class MixdownError(Exception):

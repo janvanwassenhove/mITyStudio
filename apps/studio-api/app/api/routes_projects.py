@@ -133,7 +133,8 @@ class QuickAddTrackRequest(BaseModel):
     voice_profile_id: str | None = None   # vocal tracks: sing with this voice
     demo_voice: str = ""                  # or with a demo voice: female | male
     lyrics: list[str] | None = None       # vocal tracks: custom lyric lines
-    vocal_style: str = "sing"             # sing | rap
+    vocal_style: str = "sing"             # sing | soft | powerful | rap
+    vocal_genre: str = ""                 # "" = the style of the song, or neutral
     sections: list[str] | None = None     # vocal: which sections to sing
     #   (ids or names; None = every section that has lyrics — duet support:
     #    give each vocal track its own subset)
@@ -192,7 +193,8 @@ def quick_add_track(project_id: str, req: QuickAddTrackRequest) -> dict:
 
     if is_vocal:
         params: dict = {"name": name, "track_type": req.track_type,
-                        "vocal_style": req.vocal_style}
+                        "vocal_style": req.vocal_style,
+                        "vocal_genre": req.vocal_genre}
         if req.voice_profile_id:
             params["voice_profile_id"] = req.voice_profile_id
         elif req.demo_voice:
@@ -441,6 +443,66 @@ def sing_line_again(project_id: str, line_id: str) -> dict:
         raise HTTPException(404, "lyric line not found")
     project_repo.save_project(project)
     return {"lines": lines}
+
+
+class ChooseVersionRequest(BaseModel):
+    take: int = Field(ge=0)
+    pick: int = Field(ge=0)
+
+
+def _load(project_id: str):
+    try:
+        return project_repo.load_project(project_id)
+    except ProjectNotFound:
+        raise HTTPException(404, "project not found")
+
+
+def _versions(project, line_id: str) -> list[dict]:
+    from ..services import vocal_engine
+    try:
+        return vocal_engine.line_versions(project, line_id)
+    except KeyError:
+        raise HTTPException(404, "lyric line not found")
+    except (PermissionError, ValueError, RuntimeError) as e:
+        raise HTTPException(409, str(e))
+
+
+@router.get("/{project_id}/lyrics/lines/{line_id}/versions")
+def line_versions(project_id: str, line_id: str) -> list[dict]:
+    """The singings of this line to choose from, oldest first."""
+    return [{k: v[k] for k in ("take", "pick", "current")}
+            for v in _versions(_load(project_id), line_id)]
+
+
+@router.get("/{project_id}/lyrics/lines/{line_id}/versions/{take}/{pick}/audio")
+def line_version_audio(project_id: str, line_id: str, take: int, pick: int):
+    """Only this line, without the band."""
+    import io
+
+    import soundfile as sf
+    from fastapi.responses import Response
+    for v in _versions(_load(project_id), line_id):
+        if (v["take"], v["pick"]) == (take, pick):
+            rate = sf.info(v["path"]).samplerate
+            data, rate = sf.read(v["path"], start=max(0, int(v["start"] * rate)),
+                                 stop=int(v["end"] * rate))
+            buf = io.BytesIO()
+            sf.write(buf, data, rate, format="WAV")
+            return Response(buf.getvalue(), media_type="audio/wav")
+    raise HTTPException(404, "this version is gone")
+
+
+@router.put("/{project_id}/lyrics/lines/{line_id}/version")
+def choose_line_version(project_id: str, line_id: str,
+                        req: ChooseVersionRequest) -> dict:
+    from ..services import vocal_engine
+    project = _load(project_id)
+    try:
+        vocal_engine.choose_version(project, line_id, req.take, req.pick)
+    except KeyError:
+        raise HTTPException(404, "this version is gone")
+    project_repo.save_project(project)
+    return {"ok": True}
 
 
 @router.get("/{project_id}/lyrics/history")

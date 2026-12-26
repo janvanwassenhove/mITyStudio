@@ -16,7 +16,8 @@ new one was chosen.
 3. **Listening** (`takes.py`). Each phrase is sung at least twice. Whisper
    writes down what it hears and the pitch is measured; the take with the
    fewest wrong words wins, then the one closest to the melody. When no take is
-   good enough, two more are sung.
+   good enough, two more are sung. A word that is missing, or that was sung
+   twice, counts as wrong.
 4. **The voice**. SoulX-Singer gives the winning take the chosen voice, from
    twelve seconds of that person (`reference.py`), or of a demo voice.
 5. **Placing**. Phrases are kept on disk by content. Changing one line sings
@@ -27,6 +28,22 @@ elsewhere, so a chorus stays the same). The phrase is sung from another
 starting point and only that line is replaced, with the seam in the pause
 between two lines. Because the take is part of the song, undo brings the
 earlier one back, without singing. In the chat this is `sing_again`.
+
+**Other versions**. Up to three good takes per phrase are kept. In the lyrics
+the user hears and picks one per line (`pick`), without waiting: they get their
+voice right after the result was delivered.
+
+## Style, autotune and sound
+
+| Choice | Field | What it does |
+|---|---|---|
+| Vocal style | `Track.vocal_genre` | Goes to the singing model in the words it was trained with (`styles.py`). Empty: neutral. A new vocal gets the style of the song. Changing it sings again. |
+| Autotune | `Track.vocal_tune`, 0 to 1 | Pulls the pitch to the written notes while the voice is made. The takes are reused, so only the last step runs again. |
+| Vocal sound | `Track.vocal_sound` | A ready chain of effects (`vocal_sounds.py`): dry, pop, intimate, warm, rock, hip-hop, hall, robotic autotune, telephone. Empty: what fits the style. No singing needed. |
+
+The studio plays every track with its effects
+(`render/stem_effects.py`), the same audio as the final mix. The chat and MCP
+set all three with `set_vocal_style`.
 
 **Stop singing** ends the worker (`POST /api/voice/singer/stop`). The earlier
 voice stays, and playing does not start the singing again until asked.
@@ -40,7 +57,9 @@ note is held. With bars to spare a long line breathes halfway. The tune depends
 on the kind of section, so a returning chorus is the same tune.
 
 The worker is a separate process in its own Python environment: it needs other
-package versions than the app, and its memory is only free once it ends.
+package versions than the app. While the app runs it stays for five minutes
+after the last song, with its models in ordinary memory when at least 6 GB
+stays free for other programs. Its memory is only free once it ends.
 
 ## What was measured
 
@@ -62,6 +81,9 @@ ear, blind, on the same line, before replacing anything.
 - **Leave memory free on the card** (2.3 GB). When it is full Windows moves
   data to ordinary memory without saying so and everything takes several times
   as long.
+- **Never let the worker's libraries see the pipe on standard input.** On
+  Windows, looking at it waits for the pending read: forever. The worker listens
+  on a copy.
 - **Never hide a failure behind another engine.** Without the singing voice
   nothing is sung and the app says why.
 - **The lyrics' language matters**: Dutch, English, French and German. It is

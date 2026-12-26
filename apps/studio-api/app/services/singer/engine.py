@@ -22,6 +22,8 @@ from ...models.song import SongProject, Track
 from .. import timing
 from ..audio_io import read_audio, resample_linear, write_wav
 from ..lyric_text import resolve_lyrics_language, syllable_count
+from . import styles
+from .takes import version_path
 from . import DEMO_VOICES, HERE, LANGUAGES, home, python_exe
 
 log = logging.getLogger(__name__)
@@ -50,6 +52,9 @@ class SingerStopped(SingerError):
     """The user asked to stop."""
 
 
+# The app lets the worker wait for more work, so that singing one line again
+# does not start with a minute of loading. Off for programs that do one thing.
+keep_loaded = False
 _running: subprocess.Popen | None = None
 _stop = threading.Event()
 
@@ -78,6 +83,11 @@ def _tidy(seconds: float) -> float:
     return round(round(seconds, 6), 3)
 
 
+# which singing a line uses: how often it was asked again, and which of the
+# takes made then (0 = the one judged best)
+Version = tuple[int, int]
+
+
 @dataclass
 class Phrase:
     lines: list[str]
@@ -87,10 +97,10 @@ class Phrase:
     def start(self) -> float:
         return self.notes[0]["start"]
 
-    def line_starts(self) -> list[tuple[int, int]]:
-        """(index of the first note, take) of every line in it."""
-        return [(i, n["take"]) for i, n in enumerate(self.notes)
-                if "take" in n] or [(0, 0)]
+    def line_starts(self) -> list[tuple[int, "Version"]]:
+        """(index of the first note, version) of every line in it."""
+        return [(i, n["version"]) for i, n in enumerate(self.notes)
+                if "version" in n] or [(0, (0, 0))]
 
     def relative_notes(self) -> list[dict]:
         """Notes from the phrase's own zero, one voice at a time."""
@@ -146,7 +156,8 @@ def lines_with_notes(project: SongProject, track: Track
             if chunk:
                 # copies: the first try of consume() must not mark the notes
                 chunk = [dict(n) for n in chunk]
-                chunk[0]["take"] = line.take
+                chunk[0]["version"] = (line.take, line.pick)
+                chunk[0]["line_id"] = line.id
                 out.append((line.text.strip(), chunk))
                 full += len(chunk) >= take * 0.6
         return out, full
@@ -199,73 +210,126 @@ def _cache_dir() -> Path:
     return d
 
 
+def _start_worker(spec: Path) -> subprocess.Popen:
+    args = ["--serve"] if keep_loaded else [str(spec)]
+    log_file = _cache_dir() / "worker.log"
+    if log_file.exists():             # why the last one ended may be in there
+        log_file.replace(log_file.with_name("worker.previous.log"))
+    with log_file.open("w", encoding="utf-8") as err:
+        return subprocess.Popen(
+            [str(python_exe()), "-W", "ignore",
+             str(HERE / "worker" / "sing.py"), str(home()), *args],
+            stdin=subprocess.PIPE if keep_loaded else subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=err, text=True,
+            encoding="utf-8", errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def _end(proc: subprocess.Popen) -> None:
+    if proc.poll() is None:
+        proc.kill()
+    proc.wait()
+    for pipe in (proc.stdin, proc.stdout):
+        if pipe is not None:
+            try:
+                pipe.close()
+            except OSError:       # it went away with text still in the pipe
+                pass
+
+
+def close_worker() -> None:
+    """The app stops."""
+    global _running
+    proc, _running = _running, None
+    if proc is not None:
+        _end(proc)
+
+
+def _converse(proc: subprocess.Popen, spec: Path, heard: list[str]
+              ) -> tuple[bool, str]:
+    """Give the worker its jobs and follow it. (it finished, its error)."""
+    if proc.stdin is not None:
+        try:
+            proc.stdin.write(f"{spec}\n")
+            proc.stdin.flush()
+        except OSError:           # it had just stopped waiting
+            return False, ""
+    watchdog = threading.Timer(SILENT_FOR, proc.kill)
+    watchdog.start()
+    try:
+        for line in proc.stdout:
+            watchdog.cancel()
+            watchdog = threading.Timer(SILENT_FOR, proc.kill)
+            watchdog.start()
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev["event"] == "progress":
+                _progress.update(stage=ev["stage"], value=ev["value"])
+            elif ev["event"] == "done" and ev.get("verdict"):
+                v = ev["verdict"]
+                heard.append(f"heard {v['heard']!r} (word errors "
+                             f"{v['wer']:.0%}, {v['cents']:.0f} cents off, "
+                             f"best of {ev['tries']})")
+            elif ev["event"] == "finished":
+                return True, ""
+            elif ev["event"] == "error":
+                return False, ev["message"]
+        return False, ""
+    finally:
+        watchdog.cancel()
+
+
+def _finished(job: dict) -> bool:
+    """The result is there, in every version the song uses."""
+    out = Path(job["out"])
+    return out.exists() and all(
+        version_path(out, k).exists()
+        or not version_path(Path(job["raw"]), k).exists()
+        for k in job.get("picks", ()))
+
+
 def run_worker(jobs: list[dict], takes: int = 2, rounds: int = 2) -> list[str]:
     """Sing the jobs in a separate process. Returns a line per phrase."""
+    global _running
     if not python_exe().exists():
         raise SingerError("the singing voice is not installed")
     heard: list[str] = []
     with _one_at_a_time, tempfile.TemporaryDirectory() as td:
         # another render may have sung the same phrases while this one waited
-        jobs = [j for j in jobs if not Path(j["out"]).exists()]
+        jobs = [j for j in jobs if not _finished(j)]
         if not jobs:
             return []
-        global _running
         _stop.clear()
         spec = Path(td) / "jobs.json"
         spec.write_text(json.dumps({"jobs": jobs, "takes": takes,
                                     "rounds": rounds}), encoding="utf-8")
         _progress.update(active=True, stage="prepare", value=0.0)
-        error = ""
-        log_path = _cache_dir() / "worker.log"
+        done, error = False, ""
         try:
-            with log_path.open("w", encoding="utf-8") as err:
-                proc = subprocess.Popen(
-                    [str(python_exe()), "-W", "ignore",
-                     str(HERE / "worker" / "sing.py"), str(home()), str(spec)],
-                    stdout=subprocess.PIPE, stderr=err, text=True,
-                    encoding="utf-8", errors="replace",
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                _running = proc
+            for attempt in range(2):
+                waiting = _running is not None and _running.poll() is None
+                if not waiting:
+                    close_worker()
+                    _running = _start_worker(spec)
                 if _stop.is_set():        # asked while it was starting
-                    proc.kill()
-                watchdog = threading.Timer(SILENT_FOR, proc.kill)
-                watchdog.start()
-                try:
-                    for line in proc.stdout:
-                        watchdog.cancel()
-                        watchdog = threading.Timer(SILENT_FOR, proc.kill)
-                        watchdog.start()
-                        try:
-                            ev = json.loads(line)
-                        except ValueError:
-                            continue
-                        if ev["event"] == "progress":
-                            _progress.update(stage=ev["stage"],
-                                             value=ev["value"])
-                        elif ev["event"] == "done":
-                            v = ev.get("verdict")
-                            if v is None:
-                                continue
-                            heard.append(
-                                f"heard {v['heard']!r} (word errors "
-                                f"{v['wer']:.0%}, {v['cents']:.0f} cents off, "
-                                f"best of {ev['tries']})")
-                        elif ev["event"] == "error":
-                            error = ev["message"]
-                    proc.wait()
-                finally:
-                    watchdog.cancel()
-                    if proc.poll() is None:
-                        proc.kill()
-                    proc.stdout.close()
+                    break
+                done, error = _converse(_running, spec, heard)
+                # one that was waiting may have given up just now: once more
+                if done or error or not waiting or _stop.is_set():
+                    break
+                log.warning("the waiting singer was gone (exit code %s)",
+                            _running.wait())
         finally:
-            _running = None
+            if not (done and keep_loaded):
+                close_worker()
             _progress.update(active=False, stage="", value=0.0)
-        if _stop.is_set():
+        if _stop.is_set() and not done:
             raise SingerStopped("singing was stopped")
-        if proc.returncode != 0 or error:
+        if not done:
             raise SingerError(error or "the singing voice stopped unexpectedly "
-                              f"(details in {log_path.name})")
+                              "(details in worker.log)")
     return heard
 
 
@@ -370,12 +434,12 @@ def _phrase_audio(wav: Path) -> np.ndarray:
     return _level(mono)
 
 
-def _join_takes(ph: Phrase, sung: dict[int, np.ndarray]) -> np.ndarray:
-    """Every line from the take it asks for, so that singing one line again
+def _join_takes(ph: Phrase, sung: dict[Version, np.ndarray]) -> np.ndarray:
+    """Every line from the version it asks for, so that singing one line again
     leaves its neighbours alone. The change falls where it is quietest between
     two lines."""
-    lines = [(i, t if t in sung else next(iter(sung)))
-             for i, t in ph.line_starts()]
+    lines = [(i, v if v in sung else next(iter(sung)))
+             for i, v in ph.line_starts()]
     out = sung[lines[0][1]].copy()
     fade = int(0.03 * SAMPLE_RATE)
     now = lines[0][1]
@@ -400,50 +464,90 @@ def _join_takes(ph: Phrase, sung: dict[int, np.ndarray]) -> np.ndarray:
     return out
 
 
+@dataclass
+class Setup:
+    """What every phrase of a track has in common."""
+    lang: str
+    mood: str
+    style: str
+    tune: float
+    voice: str
+    reference: Path
+    gender: str | None
+
+
+def setup_of(project: SongProject, track: Track, reference: Path,
+             gender: str | None) -> Setup:
+    lang = resolve_lyrics_language(project).lower()
+    return Setup(lang if lang in LANGUAGES else "en",
+                 MOODS.get(track.vocal_style, ""),
+                 styles.words_for(track.vocal_genre),
+                 round(track.vocal_tune, 2),
+                 hashlib.sha256(reference.read_bytes()).hexdigest()[:16],
+                 reference, gender)
+
+
+def job_of(project: SongProject, ph: Phrase, take: int, s: Setup) -> dict:
+    """What the worker needs for one phrase, including where it goes: `raw`
+    are the takes before they get their voice, `out` the result."""
+    job = {"lang": s.lang, "bpm": project.bpm, "lyrics": ph.lines,
+           "notes": ph.relative_notes(), "mood": s.mood, "gender": s.gender}
+    if take:
+        job["take"] = take
+    if s.style:
+        job["style"] = s.style
+    key = hashlib.sha256(json.dumps(
+        [SINGER_VERSION, s.voice, job], sort_keys=True,
+        ensure_ascii=False).encode()).hexdigest()[:24]
+    tuned = f"_t{round(s.tune * 100)}" if s.tune else ""
+    raw = _cache_dir() / f"raw_{key}.wav"
+    return {**job, "tune": s.tune, "ref": str(s.reference), "raw": str(raw),
+            "out": str(_cache_dir() / f"sung_{key}{tuned}.wav"),
+            "sung": raw.with_suffix(".json").exists()}
+
+
 def sing(project: SongProject, track: Track, reference: Path,
          gender: str | None, out_path: Path) -> tuple[list[str], list[str]]:
     """Sing the whole track. Returns (log, warnings)."""
     notes_log: list[str] = []
     warnings: list[str] = []
-    lang = resolve_lyrics_language(project).lower()
-    if lang not in LANGUAGES:
-        warnings.append(f"the singing voice was not tested in {lang!r}; "
+    s = setup_of(project, track, reference, gender)
+    if resolve_lyrics_language(project).lower() != s.lang:
+        warnings.append("the singing voice was not tested in "
+                        f"{resolve_lyrics_language(project)!r}; "
                         "singing it as English")
-        lang = "en"
     phrases = phrases_of(project, track)
     if not phrases:
         raise SingerError("there are no lyrics with a melody on this track yet")
-    mood = MOODS.get(track.vocal_style, "")
-    voice = hashlib.sha256(reference.read_bytes()).hexdigest()[:16]
 
     # a phrase with a line that had to be sung again exists in several takes
-    placed: list[tuple[Phrase, dict[int, Path]]] = []
-    jobs: dict[Path, dict] = {}
+    placed: list[tuple[Phrase, dict[Version, Path]]] = []
+    jobs: dict[str, dict] = {}
     for ph in phrases:
-        wavs: dict[int, Path] = {}
-        for take in sorted({t for _, t in ph.line_starts()}):
-            job = {"lang": lang, "bpm": project.bpm, "lyrics": ph.lines,
-                   "notes": ph.relative_notes(), "mood": mood, "gender": gender}
-            if take:
-                job["take"] = take
-            key = hashlib.sha256(json.dumps(
-                [SINGER_VERSION, voice, job], sort_keys=True,
-                ensure_ascii=False).encode()).hexdigest()[:24]
-            wav = wavs[take] = _cache_dir() / f"sung_{key}.wav"
-            if not wav.exists():
-                jobs[wav] = {**job, "ref": str(reference), "out": str(wav)}
+        wavs: dict[Version, Path] = {}
+        for take, pick in sorted({v for _, v in ph.line_starts()}):
+            job = job_of(project, ph, take, s)
+            job = jobs.setdefault(job["out"], job)
+            job.setdefault("picks", []).append(pick)
+            wavs[take, pick] = version_path(Path(job["out"]), pick)
         placed.append((ph, wavs))
-    if jobs:
-        notes_log.extend(run_worker(list(jobs.values())))
-    reused = max(0, len(phrases) - len(jobs))
-    notes_log.insert(0, f"sang {len(jobs)} phrase(s) in {lang}, "
-                        f"{reused} reused")
-
+    todo = [j for j in jobs.values() if not _finished(j)]
+    if todo:
+        notes_log.extend(run_worker(todo))
+    new = sum(not j["sung"] for j in todo)
+    notes_log.insert(0, f"sang {new} phrase(s) in {s.lang}, "
+                        f"{max(0, len(phrases) - new)} reused")
     total = max(int(project.duration_seconds() * SAMPLE_RATE), SAMPLE_RATE)
     stem = np.zeros(total, dtype=np.float32)
     for ph, wavs in placed:
-        sung = {take: _phrase_audio(w) for take, w in wavs.items()
-                if w.exists()}
+        sung = {}
+        for version, wav in wavs.items():
+            # a version that is gone: the best one of that take
+            best = version_path(wav, 0) if version[1] == 0 else \
+                wav.with_name(wav.name.replace(f"_v{version[1]}.", "."))
+            found = wav if wav.exists() else best
+            if found.exists():
+                sung[version] = _phrase_audio(found)
         if len(sung) < len(wavs):
             warnings.append(f"line {ph.lines[0][:40]!r} was not sung")
         if not sung:

@@ -83,7 +83,7 @@ def vocal_fingerprint(project: SongProject, track: Track) -> str:
     who = "+".join([v.profile.id, *v.profile.source_recording_ids]) \
         if v.profile is not None else v.demo
     words = json.dumps([project.lyrics.language, [
-        [ln.section_id, ln.text, ln.take] for ln in project.lyrics.lines]])
+        [ln.section_id, ln.text, ln.take, ln.pick] for ln in project.lyrics.lines]])
     return (f"{track_fingerprint(project, track)}:"
             f"{hashlib.sha256(words.encode()).hexdigest()[:12]}:"
             f"{who}:v{VOCAL_ENGINE_VERSION}")
@@ -97,9 +97,70 @@ def sing_again(project: SongProject, line_ids: list[str]) -> list[str]:
     out: dict[str, str] = {}
     for ln in project.lyrics.lines:
         if ln.text.strip().lower() in wanted:
-            ln.take += 1
+            ln.take, ln.pick = ln.take + 1, 0
             out.setdefault(ln.text.strip().lower(), ln.text.strip())
     return list(out.values())
+
+
+def _phrase_with(project: SongProject, line_id: str):
+    """(track, phrase setup, phrase, first and last note of the line) of the
+    first sung track that has this line."""
+    from .singer.engine import phrases_of, setup_of
+    for track in project.tracks:
+        if track.track_type not in ("lead_vocal", "backing_vocal") \
+                or not _has_melody(track):
+            continue
+        for ph in phrases_of(project, track):
+            starts = [i for i, n in enumerate(ph.notes) if "line_id" in n]
+            for k, i in enumerate(starts):
+                if ph.notes[i]["line_id"] == line_id:
+                    last = starts[k + 1] if k + 1 < len(starts) \
+                        else len(ph.notes)
+                    ref, gender = resolve_voice(track).reference()
+                    return (setup_of(project, track, ref, gender), ph,
+                            ph.notes[i], ph.notes[last - 1])
+    return None
+
+
+def line_versions(project: SongProject, line_id: str) -> list[dict]:
+    """Every singing of this line that is kept on disk. The worker sings each
+    phrase several times; the ones that lost may still please more."""
+    from .singer.engine import LEAD, job_of
+    from .singer.takes import version_path
+    line = next((ln for ln in project.lyrics.lines if ln.id == line_id), None)
+    if line is None:
+        raise KeyError(line_id)
+    found = _phrase_with(project, line_id)
+    if found is None:
+        return []
+    setup, ph, first, last = found
+    out: list[dict] = []
+    take = missing = 0
+    while missing < 3:                  # an undone take may leave a gap
+        best = Path(job_of(project, ph, take, setup)["out"])
+        missing = 0 if best.exists() else missing + 1
+        for pick in range(9):
+            path = version_path(best, pick)
+            if path.exists():
+                out.append({
+                    "take": take, "pick": pick, "path": path,
+                    "start": first["start"] - ph.start + LEAD - 0.2,
+                    "end": last["end"] - ph.start + LEAD + 0.35,
+                    "current": (take, pick) == (line.take, line.pick)})
+        take += 1
+    return out
+
+
+def choose_version(project: SongProject, line_id: str, take: int,
+                   pick: int) -> None:
+    """Use this singing of the line, wherever the same words return."""
+    if not any((v["take"], v["pick"]) == (take, pick)
+               for v in line_versions(project, line_id)):
+        raise KeyError(f"{take}.{pick}")
+    text = next(ln.text for ln in project.lyrics.lines if ln.id == line_id)
+    for ln in project.lyrics.lines:
+        if ln.text.strip().lower() == text.strip().lower():
+            ln.take, ln.pick = take, pick
 
 
 def _has_takes(track: Track) -> bool:

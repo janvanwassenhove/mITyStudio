@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import uuid
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -32,7 +33,7 @@ class InstrumentRenderer(ABC):
 
 
 # bump when a rendering engine changes so cached stems re-render
-ENGINE_VERSION = "8"
+ENGINE_VERSION = "9"
 
 
 def track_fingerprint(project: SongProject, track: Track) -> str:
@@ -44,7 +45,7 @@ def track_fingerprint(project: SongProject, track: Track) -> str:
     return h.hexdigest()[:16]
 
 
-def _resolve_soundfont(track: Track) -> tuple[Asset | None, list[str]]:
+def _resolve_soundfont(project: SongProject, track: Track) -> tuple[Asset | None, list[str]]:
     warnings: list[str] = []
     sf_id = track.instrument_config.soundfont_asset_id
     if sf_id:
@@ -53,8 +54,10 @@ def _resolve_soundfont(track: Track) -> tuple[Asset | None, list[str]]:
             return asset, warnings
         warnings.append(f"soundfont {sf_id} unavailable; falling back")
     # smart matching: pick a font whose preset inventory suits the track type
+    from ..genres import genre_profile
     from ..sf2_parser import find_best_soundfont
-    match = find_best_soundfont(track.track_type)
+    match = find_best_soundfont(track.track_type,
+                                genre_profile(project).family)
     if match is not None:
         asset, preset = match
         warnings.append(
@@ -77,7 +80,9 @@ def auto_assign_soundfonts(project: SongProject) -> list[str]:
     """Assign the best-matching SoundFont preset to every instrument track
     that has none. Persists bank/program so MIDI export selects the right
     preset. Returns log messages."""
+    from ..genres import genre_profile
     from ..sf2_parser import find_best_soundfont
+    family = genre_profile(project).family
     log_msgs: list[str] = []
     for track in project.tracks:
         cfg = track.instrument_config
@@ -87,7 +92,7 @@ def auto_assign_soundfonts(project: SongProject) -> list[str]:
                 or track.track_type in ("sample", "lead_vocal",
                                         "backing_vocal"):
             continue
-        match = find_best_soundfont(track.track_type)
+        match = find_best_soundfont(track.track_type, family)
         if match is None:
             continue
         asset, preset = match
@@ -109,13 +114,16 @@ class SoundFontRenderer(InstrumentRenderer):
             raise RenderUnavailable(
                 "FluidSynth is not installed or not on PATH. Install it "
                 "(e.g. 'choco install fluidsynth') to render SoundFont stems.")
-        soundfont, warnings = _resolve_soundfont(track)
+        soundfont, warnings = _resolve_soundfont(project, track)
         if soundfont is None:
             raise RenderUnavailable(
                 "no SoundFont file found — place a .sf2 file in soundfonts/ "
                 "and rescan assets")
         out_path.parent.mkdir(parents=True, exist_ok=True)
+        # load only the sounds this track uses (a full bank takes 15 s), and
+        # leave the room to the mix, where the whole band gets the same one
         cmd = [fs, "-ni", "-g", "0.7", "-r", str(SAMPLE_RATE),
+               "-o", "synth.dynamic-sample-loading=1", "-R", "0",
                "-F", str(out_path), str(soundfont.original_path), str(midi_path)]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         if proc.returncode != 0 or not out_path.exists() or out_path.stat().st_size < 128:
@@ -125,7 +133,7 @@ class SoundFontRenderer(InstrumentRenderer):
         return warnings
 
 
-def _select_renderer(track: Track) -> InstrumentRenderer:
+def _select_renderer(project: SongProject, track: Track) -> InstrumentRenderer:
     """Per-track engine choice. Priority (confirmed product decision):
     explicit synth patch → built-in synth; else a resolvable SoundFont +
     FluidSynth → SoundFont; else → built-in synth (guaranteed default)."""
@@ -133,7 +141,7 @@ def _select_renderer(track: Track) -> InstrumentRenderer:
     if track.instrument_config.synth_patch:
         return SynthRenderer()
     if fluidsynth_path() is not None:
-        soundfont, _ = _resolve_soundfont(track)
+        soundfont, _ = _resolve_soundfont(project, track)
         if soundfont is not None:
             return SoundFontRenderer()
     return SynthRenderer()
@@ -164,6 +172,7 @@ def render_instrument_stems(project: SongProject) -> dict:
         return results
 
     stems_dir = cfg.stems_dir / project.id
+    todo: list[tuple[Track, InstrumentRenderer, str, Path, str]] = []
     for track in eligible:
         midi_rel = midi_files.get(track.id)
         if not midi_rel:
@@ -177,14 +186,23 @@ def render_instrument_stems(project: SongProject) -> dict:
             results["skipped"].append(f"{track.name}: up to date")
             continue
         out_path = stems_dir / f"{midi_export._safe_name(track.name)}_{track.id[:8]}.wav"
-        renderer = _select_renderer(track)
+        todo.append((track, _select_renderer(project, track), midi_rel,
+                     out_path, fp))
+
+    def render(item) -> list[str] | Exception:
+        track, renderer, midi_rel, out_path, _fp = item
         try:
-            warnings = renderer.render_track(project, track,
-                                             cfg.root / midi_rel, out_path)
-            results["warnings"].extend(f"{track.name}: {w}" for w in warnings)
+            return renderer.render_track(project, track, cfg.root / midi_rel,
+                                         out_path)
         except (RenderUnavailable, RenderFailed) as e:
-            results["errors"].append(f"{track.name}: {e}")
+            return e
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        outcomes = list(pool.map(render, todo))
+    for (track, _r, _m, out_path, fp), outcome in zip(todo, outcomes):
+        if isinstance(outcome, Exception):
+            results["errors"].append(f"{track.name}: {outcome}")
             continue
+        results["warnings"].extend(f"{track.name}: {w}" for w in outcome)
         from .clip_fades import apply_midi_clip_fades
         results["warnings"].extend(
             w for w in apply_midi_clip_fades(project, track, out_path)

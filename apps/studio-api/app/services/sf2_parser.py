@@ -8,6 +8,7 @@ suitable instrument (e.g. a bass preset for a bass track, bank 128 for drums).
 from __future__ import annotations
 
 import json
+import math
 import logging
 import struct
 from pathlib import Path
@@ -305,19 +306,68 @@ def tag_soundfonts() -> int:
     return tagged
 
 
-def find_best_soundfont(track_type: str) -> tuple[object, dict] | None:
-    """Search the whole registry for the best (asset, preset) for a track
-    type. Returns None if nothing suitable exists."""
-    from . import asset_repo
+# The General MIDI sound a player in this kind of band would bring, per genre
+# family (genres.py); "" is for the families that are not listed.
+_WANTED: dict[str, dict[str, int]] = {
+    "drums": {"": 0, "rock": 16, "dance": 24, "synthwave": 24, "hiphop": 25,
+              "jazz": 32, "bossa": 40, "ballad": 8, "ambient": 40},
+    "bass": {"": 33, "rock": 34, "dance": 38, "synthwave": 38, "hiphop": 38,
+             "jazz": 32, "bossa": 32, "ballad": 35},
+    "guitar": {"": 25, "rock": 29, "pop": 27, "dance": 27, "synthwave": 27,
+               "funk": 27, "reggae": 27, "jazz": 26, "soul": 26, "hiphop": 26,
+               "bossa": 24, "ambient": 27},
+    "keys": {"": 0, "rock": 1, "synthwave": 5, "bossa": 4, "funk": 4,
+             "soul": 4, "hiphop": 4, "reggae": 16},
+    "strings": {"": 48, "synthwave": 50, "ambient": 49},
+    "brass": {"": 61, "jazz": 56},
+    "synth": {"": 81, "ambient": 89, "synthwave": 90, "ballad": 89,
+              "soul": 89},
+}
+_HEAVY = ("distort", "overdrive", "metal", "hard rock", "feedback")
+
+
+def _quality(asset, presets: list[dict]) -> float:
+    """0-4: how much recorded sound there is behind each preset. A bank of a
+    few hundred kB with a hundred instruments sounds like an old game."""
+    size = asset.file_size * (7 if asset.extension == ".sf3" else 1)
+    return min(max(math.log2(size / max(len(presets), 1) / 30_000), 0.0), 4.0)
+
+
+def find_best_soundfont(track_type: str, family: str = ""
+                        ) -> tuple[object, dict] | None:
+    """The best (asset, preset) of the whole library for a track type in this
+    kind of music. Returns None if nothing suitable exists."""
+    from . import asset_repo, preferences
+    by_family = _WANTED.get(track_type, {})
+    wanted = by_family.get(family, by_family.get(""))
     best_score = 0.0
     best: tuple[object, dict] | None = None
     for asset in asset_repo.list_assets("soundfont", include_missing=False):
         # .sf3 shares the RIFF/phdr structure (samples are compressed)
         if asset.extension not in (".sf2", ".sf3"):
             continue
-        inv = get_preset_inventory(asset.id, Path(asset.original_path))
-        score, preset = score_soundfont_for_track(inv, track_type, asset.filename)
-        if score > best_score and preset is not None:
-            best_score = score
-            best = (asset, preset)
+        inv = get_preset_inventory(asset.id, Path(asset.original_path)) or {}
+        presets = inv.get("presets", [])
+        quality = _quality(asset, presets)
+        # program numbers only mean something in a complete bank. One good
+        # bank for the whole band also makes it sound like one band.
+        complete = len(presets) >= 100
+        extra = quality + (3.0 if complete and quality >= 2 else 0.0) \
+            + preferences.asset_boost(family, asset.id)
+        for preset in presets:
+            fit, _ = score_soundfont_for_track({"presets": [preset]},
+                                               track_type, asset.filename)
+            if fit <= 0:
+                continue
+            fit = min(fit, 8.0)
+            if complete and preset["program"] == wanted \
+                    and preset["bank"] == (128 if track_type == "drums" else 0):
+                fit += 5.0
+            if track_type == "guitar" and family != "rock" and any(
+                    k in f"{preset['name']} {asset.filename}".lower()
+                    for k in _HEAVY):
+                fit -= 6.0
+            if fit + extra > best_score:
+                best_score = fit + extra
+                best = (asset, preset)
     return best

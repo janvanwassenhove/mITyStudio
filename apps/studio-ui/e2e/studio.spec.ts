@@ -167,3 +167,40 @@ test('drums and notes can be written with the keyboard', async ({ page, request 
   await expect.poll(async () => (await notes(1)).length).toBe(before)
   expect((await stored(request, id)).tracks[1].clips[0].id).toBe(clipId)
 })
+
+test('a changed effect is heard while the song plays', async ({ page, request }) => {
+  const id = await newSong(request, 'Hear the room')
+  const track = (await stored(request, id)).tracks[0]
+  const asked: string[] = []
+  page.on('request', (r) => { if (r.url().includes(`/stems/${track.id}/file`)) asked.push(r.url()) })
+  await openSong(page, id)
+  await page.locator('.transport .play').click()
+  await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThan(0)
+  expect(asked.every((u) => u.endsWith('effects=true'))).toBe(true)
+  const before = asked.length
+  await page.locator('.track-label').first().getByRole('button', { name: en.timeline.instrumentFx }).click()
+  await page.getByRole('combobox', { name: en.inspector.effects }).selectOption('delay')
+  await page.getByRole('combobox', { name: en.inspector.effects }).locator('xpath=..').getByRole('button').click()
+  await expect.poll(() => asked.length).toBeGreaterThan(before)
+  await expect(page.getByRole('button', { name: en.transport.pause })).toBeEnabled()
+})
+
+test('a missing Claude Code comes with instructions, and is found once it is there', async ({ page }) => {
+  let there = false
+  await page.route('**/api/settings/llm', async (r) => {
+    const response = await r.fetch()
+    const s = await response.json()
+    await r.fulfill({ response, json: { ...s, provider: 'claude_code', model: 'sonnet', providers: [...s.providers, 'claude_code'] } })
+  })
+  await page.route('**/api/settings/ai-status', (r) => r.fulfill({ json: {
+    chat: { provider: 'claude_code', name: 'Claude', model: 'sonnet', billing: 'plan', ready: there, problem: there ? '' : 'missing_program' },
+    photo: { name: '', billing: 'none', ready: false, problem: 'no_key' } } }))
+  await page.goto('/settings?lang=en')
+  const setup = page.locator('.setup')
+  await expect(setup.getByText('install.ps1')).toBeVisible()
+  await expect(setup.getByText(en.settings.installClaudeOther)).toBeVisible()
+  await expect(setup.getByRole('button', { name: en.settings.testConnection })).toBeEnabled()
+  there = true
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(setup.getByText('install.ps1')).toBeHidden()
+})

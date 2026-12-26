@@ -42,9 +42,10 @@ def test_mix_gives_each_role_its_own_level_and_space():
     # effects that earn their place — and no stacking
     vocal_fx = [e.effect_type for e in by["Lead Vocal"].effects.effects]
     assert "compressor" in vocal_fx and "reverb" in vocal_fx
-    assert len(vocal_fx) <= 2
+    assert len(vocal_fx) == len(set(vocal_fx))
     assert [e.effect_type for e in by["Bass"].effects.effects] == ["compressor"]
-    assert by["Drums"].effects.effects == []      # drums need none by default
+    # drums only stand in the same room as the others
+    assert [e.effect_type for e in by["Drums"].effects.effects] == ["reverb"]
 
 
 def test_remixing_is_idempotent_and_keeps_user_effects():

@@ -242,6 +242,13 @@ async function setTimeSig(ts: string) {
   p.time_signature = ts
   await studio.saveProject()
 }
+
+// For screen readers: always in the page, so that changes are spoken, and in
+// steps of a quarter instead of every percent.
+const spoken = computed(() => recStatus.value
+  || (playback.preparing ? t('transport.preparing')
+    : playback.singing ? t('transport.singing', { pct: Math.floor(playback.singProgress * 4) * 25 })
+      : playback.renderWarnings.join('. ')))
 </script>
 
 <template>
@@ -278,16 +285,17 @@ async function setTimeSig(ts: string) {
             @click="studio.undo()"><Undo2 :size="16" aria-hidden="true" /></button>
     <button class="icon-btn" :disabled="!studio.canRedo || generation.busy" :title="t('transport.redo')" :aria-label="t('transport.redo')"
             @click="studio.redo()"><Redo2 :size="16" aria-hidden="true" /></button>
-    <span v-if="playback.preparing" class="preparing" role="status">{{ t('transport.preparing') }}</span>
-    <span v-else-if="playback.singing" class="preparing" role="status" :title="t('transport.singingTip')">{{
+    <span class="sr-only" role="status">{{ spoken }}</span>
+    <span v-if="playback.preparing" class="preparing" aria-hidden="true">{{ t('transport.preparing') }}</span>
+    <span v-else-if="playback.singing" class="preparing" aria-hidden="true" :title="t('transport.singingTip')">{{
       t('transport.singing', { pct: Math.round(playback.singProgress * 100) }) }}</span>
-    <span v-else-if="playback.renderWarnings.length" class="preparing" role="status"
+    <span v-else-if="playback.renderWarnings.length" class="preparing" aria-hidden="true"
           :title="playback.renderWarnings.join('\n')">{{ playback.renderWarnings[0] }}</span>
     <button v-if="playback.singing && !playback.singingStopped && !playback.preparing" class="small"
             :title="t('transport.stopSingingTip')" @click="playback.stopSinging()">{{ t('transport.stopSinging') }}</button>
     <button v-else-if="playback.singingStopped && !playback.singing" class="small"
             :title="t('transport.singNowTip')" @click="playback.singNow()">{{ t('transport.singNow') }}</button>
-    <span v-if="recStatus" class="dim small" role="status">{{ recStatus }}</span>
+    <span v-if="recStatus" class="dim small" aria-hidden="true">{{ recStatus }}</span>
     <span class="spacer" />
     <div v-if="studio.project" class="song-tools" :inert="generation.busy">
       <div class="bpm" role="group" :aria-label="t('transport.tempo')" :title="t('transport.bpmTip')">

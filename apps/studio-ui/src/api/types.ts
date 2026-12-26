@@ -63,6 +63,9 @@ export interface Track {
   voice_profile_id: string | null
   vocal_style: 'sing' | 'rap' | 'soft' | 'powerful'
   vocal_pace?: number
+  vocal_genre?: string
+  vocal_tune?: number
+  vocal_sound?: string
   demo_voice?: '' | 'female' | 'male'
 }
 

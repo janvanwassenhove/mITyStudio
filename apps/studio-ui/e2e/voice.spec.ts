@@ -119,7 +119,7 @@ test('the band plays while the voice is still being sung', async ({ page, reques
   await expect(page.getByText('singing… 40%')).toBeVisible()
   await expect(page.getByRole('button', { name: en.transport.pause })).toBeEnabled()
   sung()
-  await expect(page.getByText('Lead: a line was not sung')).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Lead: a line was not sung' })).toBeVisible()
 })
 
 test('singing can be stopped, and starts again only when asked', async ({ page, request }) => {
@@ -179,4 +179,76 @@ test('a line can be sung again, and undo brings the earlier one back', async ({ 
   expect(first.take).toBe(0)
   await page.getByRole('button', { name: en.transport.undo }).click()
   await expect.poll(takes).toEqual([0, 0])
+})
+
+test('another version of a line can be heard and chosen', async ({ page, request }) => {
+  const id = await newSong(request, 'Which one')
+  await request.post(`/api/projects/${id}/tracks/quick-add`, { data: { track_type: 'lead_vocal', lyrics: ['sing a little song'] } })
+  const [line] = (await stored(request, id)).lyrics.lines
+  await singer(page, { installed: true })
+  await page.route('**/render/auto?vocals=true', (r) => r.fulfill({
+    json: { changed: false, vocals_pending: false, stopped: false, warnings: [], errors: [] } }))
+  await page.route('**/playback-manifest', async (r) => {
+    const response = await r.fetch()
+    const m = await response.json()
+    m.lyrics_alignment = [{ line_id: line.id, text: line.text, start_time: 1, end_time: 3, words: [] }]
+    await r.fulfill({ response, json: m })
+  })
+  await page.route(`**/lines/${line.id}/versions`, (r) => r.fulfill({ json: [
+    { take: 0, pick: 0, current: true }, { take: 0, pick: 1, current: false }] }))
+  let heard = ''
+  await page.route('**/versions/*/*/audio', (r) => { heard = r.request().url(); return r.fulfill({ status: 404 }) })
+  let chosen: unknown
+  await page.route(`**/lines/${line.id}/version`, (r) => { chosen = r.request().postDataJSON(); return r.fulfill({ json: { ok: true } }) })
+  await openSong(page, id)
+  await page.getByRole('tab', { name: en.studio.lyrics }).click()
+  await page.getByRole('button', { name: en.lyrics.versions.replace('{line}', line.text) }).click()
+  await page.getByRole('button', { name: en.lyrics.hearVersion.replace('{n}', '2') }).click()
+  await expect.poll(() => heard).toContain('/versions/0/1/audio')
+  await page.getByRole('button', { name: en.lyrics.useVersion.replace('{n}', '2') }).click()
+  await expect(page.getByText(en.lyrics.versionChosen)).toBeVisible()
+  expect(chosen).toEqual({ take: 0, pick: 1 })
+  await expect(page.locator('.version').nth(1)).toContainText(en.lyrics.versionNow)
+})
+
+test('style, sound and autotune of a voice are stored', async ({ page, request }) => {
+  const id = await newSong(request, 'Punk it up')
+  await request.post(`/api/projects/${id}/tracks/quick-add`, { data: { track_type: 'lead_vocal', lyrics: ['sing a little song'] } })
+  await singer(page, { installed: true })
+  await openSong(page, id)
+  const voice = async () => (await stored(request, id)).tracks
+    .find((x: { track_type: string }) => x.track_type === 'lead_vocal')
+  await page.locator('.track-label').last().getByRole('button', { name: en.timeline.instrumentFx }).click()
+  await page.getByLabel(en.inspector.vocalStyle).selectOption('punk')
+  await expect.poll(async () => (await voice()).vocal_genre).toBe('punk')
+  await page.getByLabel(en.vocal.sound).selectOption('hall')
+  await expect.poll(async () => (await voice()).effects.effects.map((e: { effect_type: string }) => e.effect_type))
+    .toEqual(['eq', 'deesser', 'compressor', 'reverb'])
+  await page.getByLabel(en.vocal.autotune).first().fill('0.5')
+  await expect.poll(async () => (await voice()).vocal_tune).toBe(0.5)
+  await expect(page.getByText(en.vocal.tune.natural)).toBeVisible()
+  // the effect turns the hard tuning on, and off again when it goes
+  await page.getByLabel(en.vocal.sound).selectOption('autotune')
+  await expect.poll(async () => (await voice()).vocal_tune).toBe(1)
+  await page.getByLabel(en.vocal.sound).selectOption('')
+  await expect.poll(async () => (await voice()).vocal_tune).toBe(0)
+})
+
+test('a new melody keeps the words', async ({ page, request }) => {
+  const id = await newSong(request, 'Another tune')
+  await request.post(`/api/projects/${id}/tracks/quick-add`, { data: { track_type: 'lead_vocal', lyrics: ['sing a little song for me tonight'] } })
+  await singer(page, { installed: true })
+  const tune = async () => {
+    const s = await stored(request, id)
+    return JSON.stringify([s.lyrics.lines.map((l: { text: string }) => l.text), s.tracks
+      .find((x: { track_type: string }) => x.track_type === 'lead_vocal').clips
+      .flatMap((c: { note_events: { midi_note: number, syllable: string }[] }) => c.note_events.map((n) => [n.syllable, n.midi_note]))])
+  }
+  const before = await tune()
+  await openSong(page, id)
+  await page.getByRole('tab', { name: en.studio.lyrics }).click()
+  await page.getByRole('button', { name: en.lyrics.newTune }).click()
+  await expect(page.getByText(en.lyrics.newTuneDone)).toBeVisible()
+  expect(await tune()).not.toBe(before)
+  expect(JSON.parse(await tune())[0]).toEqual(JSON.parse(before)[0])
 })

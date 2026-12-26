@@ -168,6 +168,24 @@ def list_models(provider: str, base_url: str = "") -> dict:
         return fallback
 
 
+@router.get("/vocal-options")
+def vocal_options(style: str = "", bpm: float = 120) -> dict:
+    """Ways of singing and ready-made vocal sounds, and which ones belong to
+    a song in this style."""
+    from ..models.song import SongProject, Track
+    from ..services import vocal_sounds
+    from ..services.singer.styles import STYLES, style_of
+    song = SongProject(title="", style=style, bpm=min(max(bpm, 20), 300))
+    fits = {genre: vocal_sounds.fitting_sound(song, Track(
+        name="", track_type="lead_vocal", vocal_genre=genre))
+        for genre in ("", *STYLES)}
+    return {"styles": list(STYLES), "suggested_style": style_of(style),
+            "sound_for_style": fits,
+            "sounds": {name: [e.model_dump(exclude={"id"}) for e in
+                              vocal_sounds.effects_of(song, name)]
+                       for name in vocal_sounds.SOUNDS}}
+
+
 @router.get("/effect-params")
 def effect_params() -> dict:
     """Per effect the settings it has, each [default, lowest, highest]."""

@@ -1,12 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { Track } from '../api/types'
 import { useStudioStore } from '../stores/studio'
 
 const studio = useStudioStore()
+const { t: i18n } = useI18n()
 const tracks = computed(() => studio.project?.tracks ?? [])
 
 const fxCount = (t: Track) => (t.effects?.effects ?? []).filter((e) => e.enabled).length
+
+// what a screen reader says instead of a bare number
+const percent = (v: number) => `${Math.round(v * 100)}%`
+const side = (v: number) => {
+  const n = Math.round(Math.abs(v) * 100)
+  return n ? i18n(v < 0 ? 'mixer.left' : 'mixer.right', { n }) : i18n('mixer.middle')
+}
 
 const queueSave = () => studio.queueSave()
 </script>
@@ -20,7 +29,7 @@ const queueSave = () => studio.queueSave()
       <div class="strip-name" :title="t.name">{{ t.name }}</div>
       <input
         class="fader" type="range" min="0" max="1.5" step="0.01"
-        :value="t.volume" :aria-label="$t('mixer.volumeOf', { name: t.name })"
+        :value="t.volume" :aria-label="$t('mixer.volumeOf', { name: t.name })" :aria-valuetext="percent(t.volume)"
         @input="t.volume = Number(($event.target as HTMLInputElement).value); queueSave()"
       />
       <div class="dim tiny">{{ (20 * Math.log10(t.volume || 0.001)).toFixed(1) }} dB</div>
@@ -28,7 +37,7 @@ const queueSave = () => studio.queueSave()
         class="pan" type="range" min="-1" max="1" step="0.05"
         :value="t.pan"
         @input="t.pan = Number(($event.target as HTMLInputElement).value); queueSave()"
-        :title="$t('mixer.pan')" :aria-label="$t('mixer.panOf', { name: t.name })"
+        :title="$t('mixer.pan')" :aria-label="$t('mixer.panOf', { name: t.name })" :aria-valuetext="side(t.pan)"
       />
       <div class="btns">
         <button :class="{ on: t.mute }" :title="$t('mixer.mute')" :aria-pressed="t.mute" :aria-label="$t('mixer.muteOf', { name: t.name })" @click="t.mute = !t.mute; queueSave()">M</button>
@@ -41,6 +50,7 @@ const queueSave = () => studio.queueSave()
       <input
         class="fader" type="range" min="0" max="1.5" step="0.01"
         :value="studio.project.mix_settings.master_volume" :aria-label="$t('mixer.volumeOf', { name: $t('mixer.master') })"
+        :aria-valuetext="percent(studio.project.mix_settings.master_volume)"
         @input="studio.project!.mix_settings.master_volume = Number(($event.target as HTMLInputElement).value); queueSave()"
       />
       <div class="dim tiny">{{ (20 * Math.log10(studio.project.mix_settings.master_volume || 0.001)).toFixed(1) }} dB</div>

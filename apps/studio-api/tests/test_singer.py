@@ -90,14 +90,15 @@ def test_a_repeated_chorus_is_sung_once(workspace, fake_singer, tmp_path):
 # --- choosing a take ---------------------------------------------------------
 
 def test_words_decide_which_take_wins():
-    assert takes.compare_words("Ik zing, voor jou!", "ik zing voor jou") == (0, 0)
-    assert takes.compare_words("ik zing", "") == (1.0, 2)
+    assert takes.compare_words("Ik zing, voor jou!", "ik zing voor jou") == (0, 0, 0)
+    assert takes.compare_words("ik zing", "") == (1.0, 2, 0)
     # one word swallowed: sing it again
-    wer, dropped = takes.compare_words("morgen is er tijd om weg te gaan",
-                                       "Morgen is tijd om weg te gaan.")
+    wer, dropped, _ = takes.compare_words("morgen is er tijd om weg te gaan",
+                                          "Morgen is tijd om weg te gaan.")
     assert dropped == 1 and not takes.good_enough(wer, 30, 0.1, dropped)
     # the same sound in another spelling is not a mistake
-    wer, dropped = takes.compare_words("de straat is leeg", "De straat is leek.")
+    wer, dropped, _ = takes.compare_words("de straat is leeg",
+                                          "De straat is leek.")
     assert dropped == 0 and wer < 0.1 and takes.good_enough(wer, 30, 0.1, dropped)
     assert takes.compare_words("ik zing", "ik auto")[1] == 1
 

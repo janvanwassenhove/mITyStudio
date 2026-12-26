@@ -223,6 +223,16 @@ def retrieve_instruments(message: str, project: SongProject,
         for p in cat["presets"]:
             add(_entry(cat["category"], p))
 
+    # what the studio itself would choose for each part of the band
+    from .sf2_parser import find_best_soundfont
+    for part in ("drums", "bass", "guitar", "keys", "strings", "brass", "synth"):
+        match = find_best_soundfont(part, genre)
+        if match:
+            asset, preset = match
+            add({"category": part, "preset": preset["name"],
+                 "soundfont_asset_id": asset.id, "bank": preset["bank"],
+                 "program": preset["program"], "recommended_for": part})
+
     for _s, e in scored[:limit // 2]:
         add(e)
     # coverage: a few presets from every category (drums, bass, keys… always

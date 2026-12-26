@@ -90,7 +90,9 @@ COMPOSE LIKE A PRODUCER (use the asset data):
   • Built-in synth patches (carry a "synth_patch" field, soundfont "Built-in
     synth") — assign with assign_synth using that synth_patch id. These ALWAYS
     work, with zero setup, even when the user has no SoundFonts installed.
-  Prefer a fitting SoundFont preset when one is listed; use a synth patch when
+  An entry with "recommended_for" is the best recorded sound in the library
+  for that part in this genre: use it, unless the user asks for another
+  sound. Otherwise prefer a fitting SoundFont preset; use a synth patch when
   no preset fits, for a deliberately synthy sound, or when the instruments list
   has only built-in synths. The backend verifies SoundFont bank/program and
   swaps in a fitting real preset if you guess wrong. Match genre: punk →
@@ -114,7 +116,10 @@ COMPOSE LIKE A PRODUCER (use the asset data):
   the beat, holds the last note and leaves room to breathe: prefer it over
   write_notes for vocals. Repeat a chorus word for word: it is then sung once
   and reused. When a line was sung badly, use sing_again.
-  vocal_style: sing, soft, powerful or rap. If "singing" says installed=false,
+  The way of singing follows the style of the song by itself; change it with
+  set_vocal_style when the user asks for another one (jazz, punk, opera...),
+  for autotune, or for another vocal sound. Do not stack effects on a voice by
+  hand. vocal_style: sing, soft, powerful or rap. If "singing" says installed=false,
   still write lyrics and melody, and tell the user that the singing voice is
   installed from the Voices screen."""
 

@@ -176,22 +176,23 @@ def test_render_selection_prefers_synth_and_soundfont(client, workspace,
                                                       monkeypatch):
     """Explicit synth patch → SynthRenderer; no FluidSynth → SynthRenderer;
     FluidSynth + a resolvable SoundFont → SoundFontRenderer."""
-    from app.models.song import InstrumentConfig, Track
+    from app.models.song import InstrumentConfig, SongProject, Track
     from app.services.render import soundfont_renderer as sr
     from app.services.render.synth_renderer import SynthRenderer
 
+    project = SongProject(title="t")
     explicit = Track(name="S", track_type="synth",
                      instrument_config=InstrumentConfig(synth_patch="bass_synth"))
     plain = Track(name="K", track_type="keys")
 
     monkeypatch.setattr(sr, "fluidsynth_path", lambda: None)
-    assert isinstance(sr._select_renderer(explicit), SynthRenderer)
-    assert isinstance(sr._select_renderer(plain), SynthRenderer)
+    assert isinstance(sr._select_renderer(project, explicit), SynthRenderer)
+    assert isinstance(sr._select_renderer(project, plain), SynthRenderer)
 
     monkeypatch.setattr(sr, "fluidsynth_path", lambda: "/usr/bin/fluidsynth")
-    monkeypatch.setattr(sr, "_resolve_soundfont", lambda t: (object(), []))
-    assert isinstance(sr._select_renderer(explicit), SynthRenderer)   # still synth
-    assert isinstance(sr._select_renderer(plain), sr.SoundFontRenderer)
+    monkeypatch.setattr(sr, "_resolve_soundfont", lambda p, t: (object(), []))
+    assert isinstance(sr._select_renderer(project, explicit), SynthRenderer)   # still synth
+    assert isinstance(sr._select_renderer(project, plain), sr.SoundFontRenderer)
 
 
 def test_capability_registry_covers_every_operation(client, workspace):

@@ -14,6 +14,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ..services.singer.styles import STYLES
+from ..services.vocal_sounds import SOUNDS
 from .effect_params import describe
 from .song import EffectType
 
@@ -29,7 +31,7 @@ OperationType = Literal[
     "update_effect", "update_mix", "auto_mix", "finalize_ending",
     "glue_sections",
     "create_vocal_track",
-    "assign_voice_profile", "sing_again",
+    "assign_voice_profile", "sing_again", "set_vocal_style",
     "render_stems", "render_mix",
 ]
 
@@ -155,8 +157,19 @@ OP_REGISTRY: dict[str, dict[str, str]] = {
                "abruptly mid-bar"},
     "create_vocal_track": {
         "params": "name?, track_type, voice_profile_id? or demo_voice? "
-                  "(female|male), vocal_style? "
-                  "(sing|rap|soft|powerful)", "use": ""},
+                  "(female|male), vocal_genre?, vocal_style? "
+                  "(sing|rap|soft|powerful)",
+        "use": "vocal_genre follows the style of the song when omitted"},
+    "set_vocal_style": {
+        "params": "track, vocal_genre? (" + "|".join(STYLES) + "|neutral), "
+                  "vocal_style? (sing|soft|powerful|rap), sound? ("
+                  + "|".join(SOUNDS) + '; "" = fits the song), '
+                  "autotune? (0-1)",
+        "use": "how a voice sings and sounds. vocal_genre and vocal_style "
+               "change the singing itself, sound puts a ready-made chain of "
+               "effects on it (use this instead of adding vocal effects one "
+               "by one). autotune: 0 as sung, 0.4 in tune but natural, 1 the "
+               "hard, robotic effect"},
     "assign_voice_profile": {
         "params": "track, voice_profile_id or demo_voice (female|male)",
         "use": "who sings this track. A demo voice belongs to nobody and is "

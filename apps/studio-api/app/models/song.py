@@ -18,7 +18,8 @@ VOCAL_TRACK_TYPES = {"lead_vocal", "backing_vocal"}
 ClipType = Literal["midi", "sample", "vocal"]
 
 EffectType = Literal["gain", "pan", "eq", "compressor", "reverb", "delay",
-                     "distortion", "robot", "telephone", "chorus", "autotune"]
+                     "distortion", "robot", "telephone", "chorus", "autotune",
+                     "deesser", "doubler"]
 
 _NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -123,6 +124,14 @@ class Track(BaseModel):
     # singing pace: multiplier on the beats each syllable gets when melodies
     # are (re)generated — 1.0 normal, 1.4 relaxed, 1.8 slow ballad phrasing
     vocal_pace: float = 1.0
+    # way of singing (services/singer/styles.py): "" neutral, or pop, rock,
+    # punk, jazz, rap, opera, ...
+    vocal_genre: str = ""
+    # how far the sung pitch is drawn to the written notes: 0 as sung,
+    # 0.5 in tune, 1 the hard autotune effect
+    vocal_tune: float = Field(default=0.0, ge=0.0, le=1.0)
+    # the ready-made vocal sound that set the effects (services/vocal_sounds.py)
+    vocal_sound: str = ""
 
 
 class Section(BaseModel):
@@ -139,6 +148,7 @@ class LyricsLine(BaseModel):
     section_id: str = ""
     text: str
     take: int = 0      # raised by "sing this line again"; undo brings back the old
+    pick: int = 0      # which version of that take: 0 = the one judged best
 
 
 class LyricsVersion(BaseModel):
@@ -154,6 +164,7 @@ class LyricsDocument(BaseModel):
     language: str = "en"
     lines: list[LyricsLine] = Field(default_factory=list)
     history: list[LyricsVersion] = Field(default_factory=list)
+    tune: int = 0      # raised by "another melody"
 
     def sections(self) -> list[str]:
         return sorted({l.section_id for l in self.lines if l.section_id})

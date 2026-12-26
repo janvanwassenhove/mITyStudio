@@ -77,7 +77,6 @@ def apply_effects(project_id: str) -> dict:
     """Effects are applied non-destructively during mixdown; this endpoint
     reports which effect chains would apply and validates them."""
     project = _load(project_id)
-    from ..services.render.effects import PLACEHOLDER_EFFECTS
     report = []
     for t in project.tracks:
         enabled = [e for e in t.effects.effects if e.enabled]
@@ -85,8 +84,6 @@ def apply_effects(project_id: str) -> dict:
             report.append({
                 "track": t.name,
                 "effects": [e.effect_type for e in enabled],
-                "placeholders": [e.effect_type for e in enabled
-                                 if e.effect_type in PLACEHOLDER_EFFECTS],
             })
     return {"tracks_with_effects": report,
             "note": "effects are applied during mixdown (non-destructive)"}
@@ -159,7 +156,7 @@ def preview_instrument(req: InstrumentPreviewRequest) -> FileResponse:
     from ..services import asset_repo
     from ..services.capabilities import fluidsynth_path
     from ..services.render.soundfont_renderer import SAMPLE_RATE, _resolve_soundfont
-    from ..models.song import Track
+    from ..models.song import SongProject, Track
 
     if not req.notes:
         raise HTTPException(422, "no notes to preview")
@@ -179,7 +176,7 @@ def preview_instrument(req: InstrumentPreviewRequest) -> FileResponse:
     track.instrument_config.bank = req.bank
     track.instrument_config.program = req.program
     track.instrument_config.is_drum_kit = req.is_drum_kit
-    asset, _warnings = _resolve_soundfont(track)
+    asset, _warnings = _resolve_soundfont(SongProject(title=""), track)
     if asset is None:
         raise HTTPException(503, "no SoundFont available")
 
@@ -216,6 +213,7 @@ def preview_instrument(req: InstrumentPreviewRequest) -> FileResponse:
     wav_path = cache / f"{uid}.wav"
     mid.save(str(midi_path))
     proc = subprocess.run([fs, "-ni", "-g", "0.8", "-r", str(SAMPLE_RATE),
+                           "-o", "synth.dynamic-sample-loading=1",
                            "-F", str(wav_path), str(asset.original_path),
                            str(midi_path)],
                           capture_output=True, text=True, timeout=60)
@@ -227,7 +225,9 @@ def preview_instrument(req: InstrumentPreviewRequest) -> FileResponse:
 
 
 @router.get("/{project_id}/stems/{track_id}/file")
-def serve_stem(project_id: str, track_id: str, stem_type: str | None = None) -> FileResponse:
+def serve_stem(project_id: str, track_id: str, stem_type: str | None = None,
+               effects: bool = False) -> FileResponse:
+    """effects=true: as it sounds in the song, with the track's effects."""
     project = _load(project_id)
     stems = [s for s in project.stems if s.track_id == track_id]
     if stem_type:
@@ -237,4 +237,10 @@ def serve_stem(project_id: str, track_id: str, stem_type: str | None = None) -> 
     path = get_config().root / stems[0].path
     if not path.exists():
         raise HTTPException(410, "stem file missing on disk")
-    return FileResponse(path, media_type="audio/wav", filename=path.name)
+    track = next((t for t in project.tracks if t.id == track_id), None)
+    if effects and track:
+        from ..services.render.stem_effects import stem_as_heard
+        path, _warnings = stem_as_heard(project, track, stems[0])
+    # the same address gives other audio after a change
+    return FileResponse(path, media_type="audio/wav", filename=path.name,
+                        headers={"Cache-Control": "no-cache"})
