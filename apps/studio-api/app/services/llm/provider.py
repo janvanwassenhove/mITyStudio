@@ -21,19 +21,27 @@ class LlmProviderError(Exception):
 
 
 def classify_llm_error(message: str) -> str:
-    """'plan_limit' | 'login' | 'rate_limit' | 'quota' | 'auth' | 'error' —
-    the UI explains each."""
+    """'plan_limit' | 'login' | 'setup' | 'rate_limit' | 'quota' | 'auth' |
+    'offline' | 'error' — the UI explains each."""
     m = message.lower()
     if "plan limit" in m or "usage limit" in m or "hit your" in m:
         return "plan_limit"
     if "sign in" in m or "session ended" in m:
         return "login"
+    if any(k in m for k in ("was not found on this computer", "no api key",
+                            "needs a base url", "choose a model",
+                            "no model configured", "not enabled",
+                            "is not installed")):
+        return "setup"
     if "429" in m or "rate limit" in m or "rate_limit" in m:
         return "rate_limit"
     if "quota" in m or "insufficient" in m or "billing" in m or "credit" in m:
         return "quota"
     if "401" in m or "403" in m or "api key" in m or "auth" in m:
         return "auth"
+    if any(k in m for k in ("connection", "could not be reached", "timed out",
+                            "took too long", "unavailable")):
+        return "offline"
     return "error"
 
 
@@ -84,13 +92,15 @@ class AnthropicProvider(LlmProvider):
     def plan(self, system_prompt: str, user_message: str) -> dict:
         client = self._client()
         try:
-            resp = client.messages.create(
-                model=self.settings.model,
-                max_tokens=self.settings.max_tokens,
-                temperature=self.settings.temperature,
-                system=system_prompt,
-                messages=[{"role": "user", "content": user_message}],
-            )
+            # No temperature: current Claude models reject it. The output
+            # budget also covers thinking, so a small one returns no answer.
+            with client.messages.stream(
+                    model=self.settings.model,
+                    max_tokens=max(self.settings.max_tokens, 16000),
+                    system=system_prompt,
+                    messages=[{"role": "user", "content": user_message}],
+            ) as stream:
+                resp = stream.get_final_message()
         except Exception as e:
             raise LlmProviderError(f"LLM request failed: {e}") from e
         usage = getattr(resp, "usage", None)
@@ -99,6 +109,9 @@ class AnthropicProvider(LlmProvider):
             "input_tokens": getattr(usage, "input_tokens", 0) or 0,
             "output_tokens": getattr(usage, "output_tokens", 0) or 0,
         }
+        if getattr(resp, "stop_reason", "") == "refusal":
+            raise LlmProviderError("Claude declined this request; try "
+                                   "describing it differently")
         text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
         return _extract_json(text)
 

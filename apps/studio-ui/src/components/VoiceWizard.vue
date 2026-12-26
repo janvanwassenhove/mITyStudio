@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Dumbbell, Ear, Play, Wand2 } from 'lucide-vue-next'
+import BaseDialog from './BaseDialog.vue'
 import { api } from '../api/client'
 import type { Asset } from '../api/types'
 import { currentLocale } from '../i18n'
@@ -338,13 +339,10 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="overlay" @click.self="emit('close', !!createdProfileId)">
-    <div class="wiz panel">
-      <div class="head">
-        <h3><Wand2 class="icon" :size="17" /> {{ t('wizard.title') }}</h3>
-        <span class="dim small steps">{{ ['consent', 'setup', 'takes', 'finish'].indexOf(step) + 1 }} / 4</span>
-        <button class="close" @click="emit('close', !!createdProfileId)">✕</button>
-      </div>
+  <BaseDialog :title="t('wizard.title')" :width="660" persistent @close="emit('close', !!createdProfileId)">
+    <template #icon><Wand2 :size="18" aria-hidden="true" /></template>
+    <div>
+      <p class="note">{{ t('wizard.stepOf', { n: ['consent', 'setup', 'takes', 'finish'].indexOf(step) + 1 }) }}</p>
       <div v-if="device" class="device dim small">{{ deviceMessage }}</div>
 
       <!-- 1: consent -->
@@ -501,42 +499,35 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div v-if="error" class="err small">{{ error }}</div>
+      <div v-if="error" class="err-box" role="alert">{{ error }}</div>
     </div>
-  </div>
+  </BaseDialog>
 </template>
 
 <style scoped>
-.overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 55; }
-.wiz { width: 620px; max-width: 94vw; max-height: 90vh; overflow-y: auto; padding: 18px 22px; }
-.head { display: flex; align-items: center; gap: 12px; }
-.head h3 { margin: 0; flex: 1; }
-.close { border: none; background: transparent; }
 .device { padding: 6px 0 0; }
-.small { font-size: 12px; }
 .body { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
-.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-dim); }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.consent-text { border-left: 3px solid var(--accent); margin: 0; padding: 8px 12px; font-size: 13px; background: var(--bg-elevated); border-radius: 0 6px 6px 0; }
-.checkline { display: flex; gap: 8px; font-size: 13px; align-items: center; color: var(--warn); }
+.consent-text { border-left: 3px solid var(--accent); margin: 0; padding: 8px 12px; font-size: var(--font-sm); background: var(--bg-elevated); border-radius: 0 6px 6px 0; }
+.checkline { display: flex; gap: 8px; font-size: var(--font-sm); align-items: center; color: var(--warn); }
 .nav { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; }
 .ok { color: var(--ok); }
 .err { color: var(--err); }
-.reclive { background: var(--err) !important; border-color: var(--err) !important; color: #fff !important; }
+.reclive { background: var(--err-fill) !important; border-color: var(--err) !important; color: #fff !important; }
 .meter { position: relative; background: rgba(0,0,0,0.3); border-radius: 8px; }
 .meter canvas { display: block; width: 100%; height: 90px; }
 .note { position: absolute; right: 10px; top: 6px; font-family: monospace; font-size: 15px; color: var(--accent); }
 .ex-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-.ex-tab { font-size: 11px; padding: 3px 9px; }
+.ex-tab { font-size: var(--font-xs); padding: 3px 9px; }
 .ex-tab.on { border-color: var(--accent); color: var(--accent); }
 .ex-tab.done { border-color: var(--ok); }
-.coach { font-size: 13.5px; background: var(--bg-elevated); border-radius: 8px; padding: 10px 14px; margin: 0; }
+.coach { font-size: var(--font-sm); background: var(--bg-elevated); border-radius: 8px; padding: 10px 14px; margin: 0; }
 .karaoke { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
 .klabel { text-transform: uppercase; letter-spacing: 0.05em; }
 .cues { display: flex; flex-wrap: wrap; gap: 6px; }
 .cue { display: flex; flex-direction: column; align-items: center; min-width: 40px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-elevated); transition: all 0.12s; }
-.cue .cnote { font-family: monospace; font-size: 13px; font-weight: 700; color: var(--accent); }
-.cue .clabel { font-size: 11px; color: var(--text-dim); }
+.cue .cnote { font-family: monospace; font-size: var(--font-sm); font-weight: 700; color: var(--accent); }
+.cue .clabel { font-size: var(--font-xs); color: var(--text-dim); }
 .cue.past { opacity: 0.45; }
 .cue.active { border-color: var(--ok); background: var(--ok); transform: translateY(-2px) scale(1.06); box-shadow: 0 3px 12px rgba(0,0,0,0.35); }
 .cue.active .cnote, .cue.active .clabel { color: #06210f; }
@@ -544,7 +535,7 @@ onMounted(async () => {
 .kfill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.08s linear; }
 .ktext { margin: 0; font-size: 15px; line-height: 1.5; color: var(--text); }
 .siren-hint { font-size: 22px; letter-spacing: 0.3em; color: var(--accent); text-align: center; }
-.qa { font-size: 12.5px; border-radius: 6px; padding: 8px 12px; }
+.qa { font-size: var(--font-sm); border-radius: 6px; padding: 8px 12px; }
 .qa.pass { border: 1px solid var(--ok); color: var(--ok); }
 .qa.warn { border: 1px solid var(--warn); color: var(--warn); }
 .qa.fail { border: 1px solid var(--err); color: var(--err); }

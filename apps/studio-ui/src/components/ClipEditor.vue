@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Pencil, Piano } from 'lucide-vue-next'
 import type { Clip, NoteEvent, Track } from '../api/types'
+import { useGridCursor } from '../composables/gridCursor'
 import { TRACK_COLORS } from '../lib/trackColors'
 import { useStudioStore } from '../stores/studio'
 import { usePlaybackStore } from '../stores/playback'
 import InstrumentPlayView from './InstrumentPlayView.vue'
 import TrackIcon from './TrackIcon.vue'
 
+const { t } = useI18n()
 const studio = useStudioStore()
 const playback = usePlaybackStore()
 
@@ -60,15 +63,7 @@ async function createClipHere() {
   save()
 }
 
-const saving = ref(false)
-let timer: ReturnType<typeof setTimeout> | null = null
-function save() {
-  if (timer) clearTimeout(timer)
-  timer = setTimeout(async () => {
-    saving.value = true
-    try { await studio.saveProject() } finally { saving.value = false }
-  }, 500)
-}
+const save = () => studio.queueSave()
 
 const uid = () => crypto.randomUUID().replace(/-/g, '')
 const selectedNoteId = ref<string | null>(null)
@@ -195,6 +190,51 @@ function deleteSelectedNote() {
   save()
 }
 
+// --- the piano roll with the keyboard: Alt+arrows choose a note, arrows move
+// it, Shift+arrows change its length, Enter adds one, Delete removes it ---
+const rollSpoken = ref('')
+function rollKey(e: KeyboardEvent) {
+  const c = found.value?.clip
+  if (!c || e.ctrlKey || e.metaKey) return
+  const notes = [...c.note_events].sort((a, b) => a.start_beat - b.start_beat || a.midi_note - b.midi_note)
+  const n = selectedNote.value
+  const dx = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+  const dy = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0
+  if (dx && (e.altKey || !n)) {
+    const at = n ? notes.findIndex((x) => x.id === n.id) + dx : 0
+    const next = notes[Math.min(Math.max(at, 0), notes.length - 1)]
+    if (next) { selectedNoteId.value = next.id; beep(next.midi_note) }
+  } else if (dx && n) {
+    if (e.shiftKey) n.duration_beats = Math.max(SNAP, n.duration_beats + dx * SNAP)
+    else n.start_beat = Math.min(Math.max(0, n.start_beat + dx * SNAP), c.duration_beats - SNAP)
+    save()
+  } else if (dy && n) {
+    n.midi_note = Math.min(127, Math.max(0, n.midi_note + dy * (e.shiftKey ? 12 : 1)))
+    n.pitch = pitchName(n.midi_note)
+    beep(n.midi_note)
+    save()
+  } else if (e.key === 'Enter') {
+    const midi = n?.midi_note ?? 60
+    const note: NoteEvent = {
+      id: uid(), pitch: pitchName(midi), midi_note: midi,
+      start_beat: n ? Math.min(n.start_beat + n.duration_beats, c.duration_beats - SNAP) : 0,
+      duration_beats: 0.5, velocity: 96, lyric_syllable: '',
+    }
+    c.note_events.push(note)
+    selectedNoteId.value = note.id
+    beep(midi)
+    save()
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && n) {
+    deleteSelectedNote()     // the note, not the whole clip
+  } else return
+  e.preventDefault()
+  e.stopPropagation()
+  const s = selectedNote.value
+  rollSpoken.value = s ? t('clipEditor.noteAt', { pitch: s.pitch || pitchName(s.midi_note), beat: s.start_beat + 1, length: s.duration_beats }) : ''
+  const grid = e.currentTarget as HTMLElement
+  requestAnimationFrame(() => grid.querySelector('.pnote.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
+}
+
 // ---------------- drum grid ----------------
 const DRUM_LANES = [
   { midi: 49, label: 'Crash', icon: '💥' }, { midi: 51, label: 'Ride', icon: '🛎' },
@@ -212,7 +252,14 @@ function drumCellNote(midi: number, step: number): NoteEvent | undefined {
   return c?.note_events.find((n) =>
     n.midi_note === midi && Math.abs(n.start_beat - step * STEP) < STEP / 2)
 }
-function toggleDrumCell(midi: number, step: number, e: MouseEvent) {
+const drumKeys = useGridCursor({
+  rows: () => DRUM_LANES.length,
+  cols: () => stepCount.value,
+  press: (r, c, shift) => toggleDrumCell(DRUM_LANES[r].midi, c, { shiftKey: shift }),
+  describe: (r, c) => t(drumCellNote(DRUM_LANES[r].midi, c) ? 'clipEditor.stepOn' : 'clipEditor.stepOff',
+    { name: DRUM_LANES[r].label, n: c + 1 }),
+})
+function toggleDrumCell(midi: number, step: number, e: { shiftKey: boolean }) {
   const c = found.value?.clip
   if (!c) return
   const existing = drumCellNote(midi, step)
@@ -277,14 +324,14 @@ onBeforeUnmount(stopPh)
       <template v-if="!isSample">
         <template v-if="!isDrums">
           <span class="dim small">{{ $t('timeline.zoom') }}</span>
-          <input type="range" min="14" max="64" v-model.number="pxPerBeatEd" style="width: 80px" />
+          <input type="range" min="14" max="64" v-model.number="pxPerBeatEd" style="width: 80px" :aria-label="$t('timeline.zoom')" />
         </template>
         <template v-if="selectedNote">
           <span class="dim small">{{ selectedNote.pitch }} · {{ $t('clipEditor.velocity') }}</span>
-          <input type="range" min="1" max="127" style="width: 90px"
+          <input type="range" min="1" max="127" style="width: 90px" :aria-label="$t('clipEditor.velocity')"
                  :value="selectedNote.velocity"
                  @input="selectedNote!.velocity = Number(($event.target as HTMLInputElement).value); save()" />
-          <button class="tb danger" @click="deleteSelectedNote">✕</button>
+          <button class="tb danger" :aria-label="$t('common.delete')" :title="$t('common.delete')" @click="deleteSelectedNote">✕</button>
         </template>
         <span v-else class="dim small">{{ isDrums ? $t('clipEditor.drumHint') : $t('clipEditor.rollHint') }}</span>
       </template>
@@ -298,7 +345,7 @@ onBeforeUnmount(stopPh)
                  @change="found!.clip.fade_out_seconds = Number(($event.target as HTMLInputElement).value); save()" />
         </label>
       </template>
-      <span v-if="saving" class="dim small">{{ $t('common.saving') }}</span>
+      <span v-if="studio.savePending" class="dim small">{{ $t('common.saving') }}</span>
     </div>
 
     <!-- audio clip properties -->
@@ -316,7 +363,10 @@ onBeforeUnmount(stopPh)
                         @changed="save" />
 
     <!-- drum beat grid -->
-    <div v-else-if="isDrums" class="grid-scroll">
+    <div v-else-if="isDrums" class="grid-scroll" tabindex="0" role="application"
+         :aria-label="$t('clipEditor.drumKeys')" :title="$t('clipEditor.drumKeys')"
+         @keydown="drumKeys.onKeydown" @focus="drumKeys.onFocus" @blur="drumKeys.onBlur">
+      <span class="sr-only" role="status">{{ drumKeys.spoken.value }}</span>
       <div class="drum-grid" :style="{ '--cell': CELL_W + 'px' }">
         <div class="drum-row header-row">
           <div class="drum-label" />
@@ -328,13 +378,13 @@ onBeforeUnmount(stopPh)
             <div ref="drumPlayheadEl" class="ed-playhead" />
           </div>
         </div>
-        <div v-for="lane in DRUM_LANES" :key="lane.midi" class="drum-row">
+        <div v-for="(lane, row) in DRUM_LANES" :key="lane.midi" class="drum-row">
           <div class="drum-label"><span class="lane-icon">{{ lane.icon }}</span> {{ lane.label }}</div>
           <div class="drum-cells">
             <div
               v-for="s in stepCount" :key="s" class="cell"
               :class="{ beat: (s - 1) % 4 === 0, bar: (s - 1) % (beatsPerBar * 4) === 0,
-                        group: Math.floor((s - 1) / 4) % 2 === 1 }"
+                        group: Math.floor((s - 1) / 4) % 2 === 1, cursor: drumKeys.isCursor(row, s - 1) }"
               @click="toggleDrumCell(lane.midi, s - 1, $event)"
             >
               <div v-if="drumCellNote(lane.midi, s - 1)" class="pad"
@@ -347,7 +397,9 @@ onBeforeUnmount(stopPh)
     </div>
 
     <!-- piano roll -->
-    <div v-else class="grid-scroll">
+    <div v-else class="grid-scroll" tabindex="0" role="application"
+         :aria-label="$t('clipEditor.rollKeys')" :title="$t('clipEditor.rollKeys')" @keydown="rollKey">
+      <span class="sr-only" role="status">{{ rollSpoken }}</span>
       <div class="proll" :style="{ width: gridWidth + 56 + 'px' }">
         <div class="proll-keys">
           <div v-for="m in rows" :key="m" class="key" :class="{ black: isBlack(m), c: m % 12 === 0 }"
@@ -386,27 +438,28 @@ onBeforeUnmount(stopPh)
 .ed-toolbar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--border); flex: none; }
 .ed-icon { font-size: 16px; }
 .spacer { flex: 1; }
-.small { font-size: 11px; }
-.tb { padding: 2px 8px; font-size: 11px; }
+.small { font-size: var(--font-xs); }
+.tb { padding: 2px 8px; font-size: var(--font-xs); }
 .tb.danger { border-color: var(--err); color: var(--err); }
-.fade-inline { display: flex; gap: 4px; align-items: center; font-size: 11px; color: var(--text-dim); }
-.fade-inline input { width: 52px; padding: 1px 4px; font-size: 11px; }
+.fade-inline { display: flex; gap: 4px; align-items: center; font-size: var(--font-xs); color: var(--text-dim); }
+.fade-inline input { width: 52px; padding: 1px 4px; font-size: var(--font-xs); }
 .view-toggle { display: flex; gap: 2px; background: var(--bg); border-radius: 6px; padding: 2px; }
-.view-toggle button { border: none; background: transparent; padding: 2px 10px; font-size: 11px; color: var(--text-dim); }
+.view-toggle button { border: none; background: transparent; padding: 2px 10px; font-size: var(--font-xs); color: var(--text-dim); }
 .view-toggle button.on { background: var(--bg-elevated); color: var(--text); border-radius: 4px; }
 .grid-scroll { flex: 1; overflow: auto; position: relative; }
+.cell.cursor { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sample-props { display: flex; gap: 18px; padding: 16px; flex-wrap: wrap; align-items: center; }
-.sample-props label { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--text-dim); }
+.sample-props label { display: flex; gap: 6px; align-items: center; font-size: var(--font-xs); color: var(--text-dim); }
 .sample-props input[type=number] { width: 80px; }
 /* drums */
 .drum-grid { padding: 4px 0 10px; }
 .drum-row { display: flex; align-items: center; }
 .header-row { position: sticky; top: 0; background: var(--bg-panel); z-index: 3; }
-.drum-label { width: 92px; flex: none; font-size: 11px; color: var(--text-dim); padding-left: 10px; position: sticky; left: 0; background: var(--bg-panel); z-index: 2; display: flex; gap: 4px; align-items: center; height: 20px; }
-.lane-icon { font-size: 11px; }
+.drum-label { width: 92px; flex: none; font-size: var(--font-xs); color: var(--text-dim); padding-left: 10px; position: sticky; left: 0; background: var(--bg-panel); z-index: 2; display: flex; gap: 4px; align-items: center; height: 20px; }
+.lane-icon { font-size: var(--font-xs); }
 .drum-cells { display: flex; position: relative; }
 .beat-header { height: 16px; }
-.beat-num { width: var(--cell); flex: none; font-size: 9px; color: var(--text-dim); border-left: 1px solid transparent; }
+.beat-num { width: var(--cell); flex: none; font-size: var(--font-xs); color: var(--text-dim); border-left: 1px solid transparent; }
 .beat-num.bar { color: var(--text); }
 .cell { width: var(--cell); height: 19px; border: 1px solid var(--border); border-left-width: 0; cursor: pointer; flex: none; padding: 2px; }
 .cell.group { background: rgba(255,255,255,0.025); }
@@ -417,7 +470,7 @@ onBeforeUnmount(stopPh)
 /* piano roll */
 .proll { display: flex; }
 .proll-keys { flex: none; width: 48px; position: sticky; left: 0; background: var(--bg-panel); z-index: 2; border-right: 1px solid var(--border); }
-.key { font-size: 9px; color: #666; box-sizing: border-box; border-bottom: 1px solid rgba(0,0,0,0.25); background: #e8e8e8; padding-left: 4px; display: flex; align-items: center; cursor: pointer; }
+.key { font-size: var(--font-xs); color: #666; box-sizing: border-box; border-bottom: 1px solid rgba(0,0,0,0.25); background: #e8e8e8; padding-left: 4px; display: flex; align-items: center; cursor: pointer; }
 .key.black { background: #2a2d34; color: var(--text-dim); width: 65%; border-radius: 0 3px 3px 0; }
 .key.c { font-weight: 700; color: #333; }
 .key:hover { filter: brightness(1.15); }
@@ -426,7 +479,7 @@ onBeforeUnmount(stopPh)
 .beat-line.bar { width: 2px; background: var(--text-dim); opacity: 0.5; }
 .row-stripe { position: absolute; left: 0; right: 0; background: rgba(0,0,0,0.22); pointer-events: none; }
 .pnote { position: absolute; border-radius: 3px; cursor: grab; box-shadow: 0 1px 2px rgba(0,0,0,0.5); }
-.syl { display: block; font-size: 9px; font-weight: 700; color: #101216; padding-left: 3px; line-height: 12px; white-space: nowrap; overflow: hidden; pointer-events: none; }
+.syl { display: block; font-size: var(--font-xs); font-weight: 700; color: #101216; padding-left: 3px; line-height: 12px; white-space: nowrap; overflow: hidden; pointer-events: none; }
 .pnote.sel { outline: 2px solid #fff; z-index: 2; }
 .pnote:hover { filter: brightness(1.25); }
 .resize-grip { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; border-right: 2px solid rgba(255,255,255,0.45); border-radius: 0 3px 3px 0; }

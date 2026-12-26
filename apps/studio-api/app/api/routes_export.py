@@ -51,7 +51,7 @@ def download_export(project_id: str, path: str) -> FileResponse:
     cfg = get_config()
     full = (cfg.root / path).resolve()
     exports_root = (cfg.exports_dir / project_id).resolve()
-    if not str(full).startswith(str(exports_root)):
+    if not full.is_relative_to(exports_root):
         raise HTTPException(403, "path outside project exports")
     if not full.exists():
         raise HTTPException(404, "file not found")

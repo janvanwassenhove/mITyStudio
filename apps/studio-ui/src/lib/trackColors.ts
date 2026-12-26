@@ -39,10 +39,3 @@ export const CATEGORY_COLORS: Record<string, string> = {
 export function categoryColor(category: string): string {
   return CATEGORY_COLORS[category] ?? CATEGORY_COLORS.Other
 }
-
-// readable abbreviations so track types aren't distinguished by color alone
-export const TYPE_ABBR: Record<string, string> = {
-  drums: 'DR', bass: 'BA', guitar: 'GT', keys: 'KY', synth: 'SY',
-  strings: 'ST', brass: 'BR', sample: 'SMP', lead_vocal: 'VOX',
-  backing_vocal: 'BVX', fx: 'FX',
-}

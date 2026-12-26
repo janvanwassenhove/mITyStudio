@@ -148,14 +148,18 @@ def plan(project: SongProject, message: str,
          language: str = "en"
          ) -> tuple[str, list[ChatOperation], list[str], dict | None]:
     """Returns (reply, valid_operations, validation_warnings, llm_usage)."""
+    from . import ai_status
     settings = load_settings()
     provider = get_provider(settings)
+    route = ai_status.chat_route(settings)
+    via = {"via": route["name"], "billing": route["billing"]}
     system_prompt = build_system_prompt(project, language, message)
     try:
         raw = provider.plan(system_prompt, message)
     except LlmProviderError as e:
         usage = {"model": settings.model, "input_tokens": 0,
-                 "output_tokens": 0, "error_kind": classify_llm_error(str(e))}
+                 "output_tokens": 0, "error_kind": classify_llm_error(str(e)),
+                 **via}
         return f"LLM error: {e}", [], [str(e)], usage
 
     warnings: list[str] = []
@@ -166,4 +170,5 @@ def plan(project: SongProject, message: str,
         except ValidationError as e:
             warnings.append(f"operation {i} rejected: {e.errors()[0]['msg']}")
     reply = str(raw.get("reply", "")) or "Done."
-    return reply, operations, warnings, provider.last_usage
+    usage = {**provider.last_usage, **via} if provider.last_usage else None
+    return reply, operations, warnings, usage

@@ -173,8 +173,20 @@ def _claude_env() -> dict:
             if not k.upper().startswith(drop) and k.upper() != "CLAUDE_API_KEY"}
 
 
+def claude_exe() -> str | None:
+    """The user's own Claude Code. An app started from the Start menu can
+    have an older PATH than a terminal, so the installer's own folder is
+    checked too."""
+    found = shutil.which("claude")
+    if found:
+        return found
+    name = "claude.exe" if sys.platform == "win32" else "claude"
+    path = Path.home() / ".local" / "bin" / name
+    return str(path) if path.is_file() else None
+
+
 def _run_claude(args: list[str], stdin: str, cwd: str, timeout: int):
-    exe = shutil.which("claude")
+    exe = claude_exe()
     if exe is None:
         raise LlmProviderError("Claude Code was not found on this computer")
     try:

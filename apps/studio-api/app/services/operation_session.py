@@ -15,6 +15,7 @@ def apply_and_save(project: SongProject, operations: list[ChatOperation],
                    ) -> tuple[SongProject, list[OperationResult]]:
     """Returns (project as saved, results). `warnings` are operations that
     were already rejected before reaching the applier."""
+    before = project.model_copy(deep=True)
     sections_before = {s.id for s in project.sections}
     results = operation_applier.apply_operations(project, operations)
     if any(r.applied for r in results):
@@ -48,8 +49,11 @@ def apply_and_save(project: SongProject, operations: list[ChatOperation],
 
     if any(r.applied for r in results):
         # final referential validation before persisting
-        errors = project_repo.validate_references(project)
+        errors = project_repo.validate_references(project, before)
         if errors:
+            # nothing is kept, so nothing may be reported as done
+            for r in results:
+                r.applied = False
             results.append(OperationResult(
                 op_type="(validation)", summary="", applied=False,
                 error="; ".join(errors)))

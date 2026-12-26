@@ -220,10 +220,10 @@ async function removeEnrolment() {
 .controls { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
 .btn-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .file { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-.consent { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; }
+.consent { display: flex; gap: 8px; align-items: flex-start; font-size: var(--font-xs); }
 .block { display: block; }
-.small { font-size: 11px; }
-.ok-chip { font-size: 11px; color: var(--ok); }
+.small { font-size: var(--font-xs); }
+.ok-chip { font-size: var(--font-xs); color: var(--ok); }
 .cam { display: flex; flex-direction: column; gap: 6px; }
 .cam video { width: 100%; max-width: 320px; border-radius: var(--radius-sm); background: #000; }
 .err-text { color: var(--err); }

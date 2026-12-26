@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ChevronDown } from 'lucide-vue-next'
 import { useStudioStore } from '../stores/studio'
 import { usePlaybackStore } from '../stores/playback'
-import { showBottomPanel, showLeftPanel, showRightPanel } from '../composables/uiPrefs'
+import { resizer } from '../composables/resize'
+import { showChat } from '../composables/uiPrefs'
 import TransportControls from '../components/TransportControls.vue'
-import ProjectSidebar from '../components/ProjectSidebar.vue'
 import TimelinePanel from '../components/TimelinePanel.vue'
 import MixerPanel from '../components/MixerPanel.vue'
 import ChatPanel from '../components/ChatPanel.vue'
-import ExportPanel from '../components/ExportPanel.vue'
+import BaseDialog from '../components/BaseDialog.vue'
+import ExportDialog from '../components/ExportDialog.vue'
+import { useGenerationStore } from '../stores/generation'
+import GenerationBar from '../components/GenerationBar.vue'
+import StartScreen from '../components/StartScreen.vue'
+import TabBar from '../components/TabBar.vue'
 import LyricsKaraokeView from '../components/LyricsKaraokeView.vue'
 import TrackInspector from '../components/TrackInspector.vue'
 import SampleBrowser from '../components/SampleBrowser.vue'
@@ -17,15 +23,16 @@ import ClipEditor from '../components/ClipEditor.vue'
 
 const { t } = useI18n()
 const studio = useStudioStore()
-const rightTab = ref<'chat' | 'export'>('chat')
+const playback = usePlaybackStore()
+const generation = useGenerationStore()
+const showExport = ref(false)
 
-// Opening another song should bring up that song's conversation, not leave
-// you on the export tab (or with the chat panel collapsed) wondering where
-// it went. ChatPanel loads the per-project history itself.
+// Opening another song brings up that song's conversation. ChatPanel loads
+// the per-project history itself.
 watch(() => studio.project?.id, (id, prev) => {
   if (!id || id === prev) return
-  showRightPanel.value = true
-  rightTab.value = 'chat'
+  showChat.value = true
+  bottomTab.value = ''
 })
 
 // context-aware tab labels: show WHAT the Track/Editor tabs will act on
@@ -37,47 +44,44 @@ const selClipTrackName = computed(() => {
   return studio.project?.tracks.find((x) => x.id === sel.trackId)?.name ?? ''
 })
 const short = (s: string) => (s.length > 12 ? s.slice(0, 11) + '…' : s)
-const bottomTab = ref<'mixer' | 'track' | 'editor' | 'samples' | 'lyrics'>('mixer')
+// '' = closed: the tracks get the room until you ask for a tool
+const bottomTab = ref('')
+const bottomTabs = computed(() => [
+  { id: 'track', label: t('studio.track'), context: short(selTrackName.value) },
+  { id: 'editor', label: t('studio.editor'), context: short(selClipTrackName.value) },
+  { id: 'lyrics', label: t('studio.lyrics') },
+  { id: 'samples', label: t('studio.samples') },
+  { id: 'mixer', label: t('studio.mixer') },
+])
 
 watch(() => studio.editorRequest, () => { bottomTab.value = 'editor' })
 watch(() => studio.inspectorRequest, () => { bottomTab.value = 'track' })
 
-// resizable bottom panel
-const bottomH = ref(280)
-function startResize(e: PointerEvent) {
-  const y0 = e.clientY
-  const h0 = bottomH.value
-  const move = (ev: PointerEvent) => {
-    bottomH.value = Math.min(Math.max(h0 + (y0 - ev.clientY), 150),
-                             window.innerHeight * 0.75)
-  }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup',
-    () => window.removeEventListener('pointermove', move), { once: true })
-}
+// Notes needs a clip: take the one at the playhead, or the first
+watch(bottomTab, (tab) => {
+  if (tab !== 'editor' || studio.selectedClip) return
+  const tracks = studio.project?.tracks ?? []
+  const track = tracks.find((x) => x.id === studio.selectedTrackId && x.clips.length)
+    ?? tracks.find((x) => x.clips.length)
+  if (!track || !studio.manifest) return
+  const beat = (playback.playhead * studio.manifest.bpm) / 60
+  const clip = track.clips.find((c) => beat >= c.start_beat && beat < c.start_beat + c.duration_beats)
+    ?? track.clips[0]
+  studio.selectedTrackId = track.id
+  studio.selectedClip = { trackId: track.id, clipId: clip.id }
+})
 
-// draggable side-panel widths (persisted)
-const leftW = ref(Number(localStorage.getItem('mity-w-left')) || 230)
+const bottomH = ref(300)
+const bottomSize = resizer(bottomH, 'y', -1, 150, () => window.innerHeight * 0.75)
+
+// draggable chat width (persisted)
 const rightW = ref(Number(localStorage.getItem('mity-w-right')) || 330)
-watch(leftW, () => localStorage.setItem('mity-w-left', String(leftW.value)))
 watch(rightW, () => localStorage.setItem('mity-w-right', String(rightW.value)))
 
-function startSideResize(side: 'left' | 'right', e: PointerEvent) {
-  const x0 = e.clientX
-  const w0 = side === 'left' ? leftW.value : rightW.value
-  const move = (ev: PointerEvent) => {
-    const d = side === 'left' ? ev.clientX - x0 : x0 - ev.clientX
-    const w = Math.min(Math.max(w0 + d, 170), window.innerWidth * 0.45)
-    if (side === 'left') leftW.value = w
-    else rightW.value = w
-  }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup',
-    () => window.removeEventListener('pointermove', move), { once: true })
-}
+const sideMax = () => window.innerWidth * 0.45
+const rightSize = resizer(rightW, 'x', -1, 240, sideMax)
 
 // --- keyboard shortcuts -----------------------------------------------------
-const playback = usePlaybackStore()
 const showShortcuts = ref(false)
 
 function inTextField(e: KeyboardEvent): boolean {
@@ -97,11 +101,15 @@ async function deleteSelectedClip() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (inTextField(e)) return
+  if (inTextField(e) || !studio.project) return
   const mod = e.ctrlKey || e.metaKey
   if (e.code === 'Space') {
+    // reached with the keyboard: Space presses that button, as everywhere
+    if ((e.target as HTMLElement).closest('button, a, summary, [role]:not([role=log])')?.matches(':focus-visible')) return
     e.preventDefault()
     if (studio.manifest) playback.playing ? playback.pause() : void playback.play()
+  } else if (generation.busy) {
+    return
   } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') {
     e.preventDefault()
     void studio.undo()
@@ -114,8 +122,6 @@ function onKeydown(e: KeyboardEvent) {
     void deleteSelectedClip()
   } else if (e.key === '?') {
     showShortcuts.value = !showShortcuts.value
-  } else if (e.key === 'Escape') {
-    showShortcuts.value = false
   }
 }
 
@@ -152,87 +158,76 @@ const SHORTCUTS = computed(() => [
 </script>
 
 <template>
-  <div class="studio">
-    <div class="transport-row">
-      <TransportControls />
-    </div>
+  <StartScreen v-if="!studio.project" />
+  <div v-else class="studio">
+    <TransportControls @export="showExport = true" />
     <div class="body-row">
-      <aside v-if="showLeftPanel" class="sidebar panel"
-             :style="{ width: leftW + 'px' }">
-        <ProjectSidebar />
-      </aside>
-      <div v-if="showLeftPanel" class="vsplit"
-           @pointerdown="startSideResize('left', $event)" />
       <section class="center">
-        <div class="timeline panel"><TimelinePanel /></div>
-        <div v-if="showBottomPanel" class="bottom panel" :style="{ height: bottomH + 'px' }">
-          <div class="resize-handle" :title="t('studio.dragResize')" @pointerdown="startResize" />
-          <div class="tabs">
-            <button :class="{ active: bottomTab === 'mixer' }" @click="bottomTab = 'mixer'">{{ t('studio.mixer') }}</button>
-            <button :class="{ active: bottomTab === 'track' }" @click="bottomTab = 'track'">
-              {{ t('studio.track') }}<span v-if="selTrackName" class="tab-ctx"> · {{ short(selTrackName) }}</span></button>
-            <button :class="{ active: bottomTab === 'editor' }" @click="bottomTab = 'editor'">
-              {{ t('studio.editor') }}<span v-if="selClipTrackName" class="tab-ctx"> · {{ short(selClipTrackName) }}</span></button>
-            <button :class="{ active: bottomTab === 'samples' }" @click="bottomTab = 'samples'">{{ t('studio.samples') }}</button>
-            <button :class="{ active: bottomTab === 'lyrics' }" @click="bottomTab = 'lyrics'">{{ t('studio.lyrics') }}</button>
+        <GenerationBar />
+        <div v-if="studio.saveError" class="err-box save-err" role="alert">
+          <span><strong>{{ t('studio.saveFailed') }}</strong> {{ studio.saveError }}</span>
+          <button @click="studio.saveProject().catch(() => {})">{{ t('studio.saveRetry') }}</button>
+          <button @click="studio.discardUnsaved()">{{ t('studio.saveDiscard') }}</button>
+        </div>
+        <div v-if="studio.notices.length" class="warn-box save-err" role="status">
+          <span><strong>{{ t('studio.importNotes') }}</strong> {{ studio.notices.join(' · ') }}</span>
+          <button @click="studio.notices = []">{{ t('common.close') }}</button>
+        </div>
+        <div class="timeline panel" :inert="generation.busy"><TimelinePanel /></div>
+        <div class="bottom panel" :inert="generation.busy" :style="bottomTab ? { height: bottomH + 'px' } : undefined">
+          <div v-if="bottomTab" class="resize-handle" role="separator" tabindex="0" aria-orientation="horizontal"
+               :title="t('studio.dragResize')" :aria-label="t('studio.dragResize')" :aria-valuenow="bottomH"
+               @pointerdown="bottomSize.onPointerdown" @keydown="bottomSize.onKeydown" />
+          <div class="tools" :class="{ open: bottomTab }">
+            <TabBar v-model="bottomTab" collapsible :tabs="bottomTabs" :label="t('studio.bottomLabel')" />
+            <button v-if="bottomTab" class="icon-btn" :title="t('common.close')" :aria-label="t('common.close')"
+                    @click="bottomTab = ''"><ChevronDown :size="16" aria-hidden="true" /></button>
           </div>
           <MixerPanel v-if="bottomTab === 'mixer'" />
           <TrackInspector v-else-if="bottomTab === 'track'" />
           <ClipEditor v-else-if="bottomTab === 'editor'" />
           <SampleBrowser v-else-if="bottomTab === 'samples'" />
-          <LyricsKaraokeView v-else />
+          <LyricsKaraokeView v-else-if="bottomTab === 'lyrics'" />
         </div>
       </section>
-      <div v-if="showRightPanel" class="vsplit"
-           @pointerdown="startSideResize('right', $event)" />
-      <aside v-if="showRightPanel" class="rightbar panel"
+      <div v-if="showChat" class="vsplit" role="separator" tabindex="0" aria-orientation="vertical"
+           :aria-label="t('studio.resizeRight')" :aria-valuenow="rightW"
+           @pointerdown="rightSize.onPointerdown" @keydown="rightSize.onKeydown" />
+      <aside v-if="showChat" class="rightbar panel" :aria-label="t('studio.chat')"
              :style="{ width: rightW + 'px' }">
-        <div class="tabs">
-          <button :class="{ active: rightTab === 'chat' }" @click="rightTab = 'chat'">{{ t('studio.chat') }}</button>
-          <button :class="{ active: rightTab === 'export' }" @click="rightTab = 'export'">{{ t('studio.export') }}</button>
-        </div>
-        <ChatPanel v-if="rightTab === 'chat'" />
-        <ExportPanel v-else />
+        <ChatPanel :inert="generation.busy" />
       </aside>
     </div>
 
+    <ExportDialog v-if="showExport" @close="showExport = false" />
     <!-- keyboard shortcuts reference (press ?) -->
-    <div v-if="showShortcuts" class="shortcuts-overlay" @click.self="showShortcuts = false">
-      <div class="shortcuts panel">
-        <h3>{{ t('shortcuts.title') }}</h3>
-        <table>
-          <tr v-for="[key, desc] in SHORTCUTS" :key="key">
-            <td><kbd>{{ key }}</kbd></td>
-            <td>{{ desc }}</td>
-          </tr>
-        </table>
-        <button @click="showShortcuts = false">{{ t('shortcuts.close') }}</button>
-      </div>
-    </div>
+    <BaseDialog v-if="showShortcuts" :title="t('shortcuts.title')" @close="showShortcuts = false">
+      <table class="shortcuts">
+        <tr v-for="[key, desc] in SHORTCUTS" :key="key">
+          <td><kbd>{{ key }}</kbd></td>
+          <td>{{ desc }}</td>
+        </tr>
+      </table>
+    </BaseDialog>
   </div>
 </template>
 
 <style scoped>
 .studio { display: flex; flex-direction: column; height: 100%; padding: 8px; gap: 8px; }
-.transport-row { flex: none; }
 .body-row { flex: 1; display: flex; gap: 8px; min-height: 0; }
-.sidebar { flex: none; overflow-y: auto; }
 /* splitter occupies exactly one flex gap (8px) via negative margins */
 .vsplit { flex: none; width: 8px; margin: 0 -8px; cursor: ew-resize; border-radius: 3px; z-index: 5; }
 .vsplit:hover { background: var(--accent); opacity: 0.5; }
 .center { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.save-err { display: flex; align-items: center; gap: 10px; flex: none; }
+.save-err span { flex: 1; }
 .timeline { flex: 1; min-height: 0; overflow: hidden; }
 .bottom { flex: none; display: flex; flex-direction: column; overflow: hidden; position: relative; }
-.resize-handle { height: 5px; cursor: ns-resize; flex: none; background: transparent; }
+.resize-handle { height: 7px; cursor: ns-resize; flex: none; background: transparent; }
 .resize-handle:hover { background: var(--accent); opacity: 0.5; }
-.shortcuts-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; z-index: 60; }
-.shortcuts { padding: 20px 26px; display: flex; flex-direction: column; gap: 12px; }
-.shortcuts h3 { margin: 0; }
-.shortcuts td { padding: 3px 14px 3px 0; font-size: 13px; }
-.shortcuts kbd { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 4px; padding: 1px 7px; font-size: 12px; }
+.shortcuts td { padding: 3px 14px 3px 0; font-size: var(--font-sm); }
+.shortcuts kbd { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 4px; padding: 1px 7px; font-size: var(--font-xs); }
 .rightbar { flex: none; display: flex; flex-direction: column; overflow: hidden; position: relative; }
-.tabs { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--border); flex: none; }
-.tabs button { padding: 4px 10px; font-size: 12px; border: none; background: transparent; color: var(--text-dim); }
-.tabs button.active { color: var(--text); background: var(--bg-elevated); border-radius: 4px; }
-.tab-ctx { color: var(--accent); font-weight: 600; }
+.tools { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px; flex: none; }
+.tools.open { border-bottom: 1px solid var(--border); }
 </style>

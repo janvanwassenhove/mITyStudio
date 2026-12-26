@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getVersion, type VersionResponse } from '../api/client'
+import BaseDialog from './BaseDialog.vue'
 
 const { t } = useI18n()
 defineEmits<{ close: [] }>()
@@ -25,13 +26,8 @@ function ok(v: boolean) { return v ? '✓' : '✗' }
 </script>
 
 <template>
-  <div class="overlay" @click.self="$emit('close')">
-    <div class="about panel">
-      <div class="head">
-        <h3>mITy<span style="color: var(--accent)">Studio</span></h3>
-        <button class="close" @click="$emit('close')">✕</button>
-      </div>
-
+  <BaseDialog title="mITyStudio" :width="480" @close="$emit('close')">
+    <div>
       <div v-if="error" class="err">{{ error }}</div>
       <template v-else-if="info">
         <table class="rows">
@@ -70,23 +66,18 @@ function ok(v: boolean) { return v ? '✓' : '✗' }
       </template>
       <div v-else class="dim">…</div>
     </div>
-  </div>
+  </BaseDialog>
 </template>
 
 <style scoped>
-.overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 80; }
-.about { width: 460px; max-width: 92vw; max-height: 88vh; overflow-y: auto; padding: 18px 22px; }
-.head { display: flex; align-items: center; }
-.head h3 { margin: 0; flex: 1; font-size: 17px; }
-.close { border: none; background: transparent; }
 .rows { width: 100%; border-collapse: collapse; margin: 8px 0; }
-.rows td { padding: 4px 0; font-size: 13px; color: var(--text-dim); }
+.rows td { padding: 4px 0; font-size: var(--font-sm); color: var(--text-dim); }
 .rows .val { text-align: right; color: var(--text); font-family: 'Consolas', monospace; }
-h4 { margin: 14px 0 6px; font-size: 13px; }
+h4 { margin: 14px 0 6px; font-size: var(--font-sm); }
 .caps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.caps li { font-size: 13px; color: var(--ok); }
+.caps li { font-size: var(--font-sm); color: var(--ok); }
 .caps li.no { color: var(--text-dim); }
-.prob { color: var(--warn); font-size: 12px; margin-top: 4px; }
+.prob { color: var(--warn); font-size: var(--font-xs); margin-top: 4px; }
 .tip { margin-top: 14px; }
-.err { color: var(--err); font-size: 13px; }
+.err { color: var(--err); font-size: var(--font-sm); }
 </style>

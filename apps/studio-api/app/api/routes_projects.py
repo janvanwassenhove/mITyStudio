@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from fastapi import APIRouter, Header, HTTPException, UploadFile
 
@@ -61,6 +62,13 @@ def generate_song(project_id: str, req: GenerateSongRequest) -> dict:
     return {"job_id": job["id"], "status": job["status"]}
 
 
+@router.get("/{project_id}/generate-song")
+def running_song_job(project_id: str) -> dict | None:
+    """The job making this song now, so a reloaded page can follow it."""
+    from ..services import song_pipeline
+    return song_pipeline.running_job(project_id)
+
+
 @router.get("/{project_id}/generate-song/{job_id}")
 def generate_song_status(project_id: str, job_id: str) -> dict:
     from ..services import song_pipeline
@@ -89,14 +97,18 @@ def update_project(project_id: str, data: dict,
                    x_mity_revision: str | None = Header(default=None)
                    ) -> SongProject:
     try:
-        project_repo.load_project(project_id)
+        before = project_repo.load_project(project_id)
     except ProjectNotFound:
         raise HTTPException(404, "project not found")
     if x_mity_revision is not None \
             and x_mity_revision != project_repo.external_revision(project_id):
         raise HTTPException(409, "project was changed outside the studio")
+    from ..services import song_pipeline
+    if song_pipeline.running_job(project_id):
+        # the maker writes its own copy at every step: both would lose work
+        raise HTTPException(409, "this song is being made")
     data["id"] = project_id
-    project, errors = project_repo.validate_project_data(data)
+    project, errors = project_repo.validate_project_data(data, before)
     if project is None:
         raise HTTPException(422, errors)
     if errors:
@@ -265,7 +277,8 @@ def quick_add_track(project_id: str, req: QuickAddTrackRequest) -> dict:
     errors = [r.error for r in results if not r.applied and r.error]
     ai_refining = False
     if any(r.applied for r in results):
-        ref_errors = project_repo.validate_references(project)
+        ref_errors = project_repo.validate_references(
+            project, project_repo.load_project(project.id))
         if ref_errors:
             raise HTTPException(422, ref_errors)
         project_repo.save_project(project)
@@ -290,9 +303,9 @@ def _refine_part_in_background(project_id: str, track_id: str,
     Returns True when a refinement was scheduled."""
     import threading
 
-    from ..services import operation_applier, operation_planner
-    from ..services.llm.settings import load_settings
-    if load_settings().provider == "mock":
+    from ..services import ai_status, operation_applier, operation_planner
+    route = ai_status.chat_route()
+    if route["billing"] == ai_status.NONE or not route["ready"]:
         return False
 
     def worker() -> None:
@@ -370,7 +383,7 @@ async def import_project_bundle(file: UploadFile) -> dict:
     from ..services import bundles
     cfg_tmp = get_config().analysis_cache_dir / "imports"
     cfg_tmp.mkdir(parents=True, exist_ok=True)
-    tmp = cfg_tmp / (file.filename or "bundle.zip")
+    tmp = cfg_tmp / (Path(file.filename or "").name or "bundle.zip")
     tmp.write_bytes(await file.read())
     try:
         return bundles.import_project_bundle(tmp)

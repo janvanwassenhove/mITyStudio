@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import type { VoiceProfile } from '../api/types'
 import { Play } from 'lucide-vue-next'
 import { useStudioStore } from '../stores/studio'
+import BaseDialog from './BaseDialog.vue'
 import TrackIcon from './TrackIcon.vue'
 
 const emit = defineEmits<{ close: [] }>()
@@ -140,13 +141,9 @@ async function add() {
 </script>
 
 <template>
-  <div class="overlay" @click.self="emit('close')">
-    <div class="dialog panel">
-      <div class="head">
-        <h3><TrackIcon v-if="picked" :type="picked.type" :size="18" colored /> {{ picked ? label(picked) : t('addTrack.title') }}</h3>
-        <button class="close" @click="emit('close')">✕</button>
-      </div>
-
+  <BaseDialog :title="picked ? label(picked) : t('addTrack.title')" :width="580" @close="emit('close')">
+    <template v-if="picked" #icon><TrackIcon :type="picked.type" :size="18" colored /></template>
+    <div>
       <!-- step 1: pick instrument -->
       <div v-if="!picked" class="cards">
         <button v-for="c in INSTRUMENTS" :key="c.type" class="card" @click="picked = c">
@@ -234,33 +231,24 @@ async function add() {
             {{ busy ? t('addTrack.adding') : t('addTrack.addName', { name: label(picked) }) }}
           </button>
         </div>
-        <div v-if="done" class="ok-box">{{ done }}</div>
-        <div v-if="error" class="err-box">{{ error }}</div>
+        <div v-if="done" class="ok-box" role="status">{{ done }}</div>
+        <div v-if="error" class="err-box" role="alert">{{ error }}</div>
       </div>
     </div>
-  </div>
+  </BaseDialog>
 </template>
 
 <style scoped>
-.overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; z-index: 50; }
-.dialog { width: 560px; max-width: 92vw; max-height: 85vh; overflow-y: auto; padding: 16px; }
-.head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-h3 { margin: 0; }
-.close { border: none; background: transparent; font-size: 14px; }
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px; border-radius: 10px; }
 .card:hover { border-color: var(--accent); background: var(--bg-elevated); }
-.card-label { font-weight: 600; font-size: 13px; }
-.blurb { font-size: 10px; text-align: center; line-height: 1.3; }
+.card-label { font-weight: 600; font-size: var(--font-sm); }
+.blurb { font-size: var(--font-xs); text-align: center; line-height: 1.3; }
 .options { display: flex; flex-direction: column; gap: 14px; }
-.opt-row { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
-.block { display: block; font-size: 11px; margin-top: 2px; }
-.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-dim); }
+.opt-row { display: flex; gap: 10px; align-items: flex-start; font-size: var(--font-sm); }
+.block { display: block; font-size: var(--font-xs); margin-top: 2px; }
 .sound-row { display: flex; gap: 6px; align-items: center; }
 .sec-checks { display: flex; flex-wrap: wrap; gap: 8px; }
-.sec-check { display: flex; gap: 4px; align-items: center; font-size: 12px; color: var(--text); background: var(--bg-elevated); border-radius: 5px; padding: 3px 8px; }
-.small { font-size: 11px; }
+.sec-check { display: flex; gap: 4px; align-items: center; font-size: var(--font-xs); color: var(--text); background: var(--bg-elevated); border-radius: 5px; padding: 3px 8px; }
 .actions { display: flex; justify-content: space-between; }
-.ok-box { border: 1px solid var(--ok); color: var(--ok); border-radius: 6px; padding: 8px; font-size: 12px; }
-.err-box { border: 1px solid var(--err); color: var(--err); border-radius: 6px; padding: 8px; font-size: 12px; }
 </style>

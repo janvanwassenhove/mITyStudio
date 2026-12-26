@@ -12,6 +12,7 @@ import logging
 
 import numpy as np
 
+from ...models.effect_params import known_params
 from ...models.song import Effect, EffectChain
 
 log = logging.getLogger(__name__)
@@ -313,7 +314,8 @@ def apply_effect_chain(data: np.ndarray, rate: int,
             warnings.append(f"unknown effect {effect.effect_type!r} skipped")
             continue
         try:
-            data = proc(data, rate, effect.params).astype(np.float32)
+            params, _ = known_params(effect.effect_type, effect.params)
+            data = proc(data, rate, params).astype(np.float32)
         except Exception as e:
             warnings.append(f"effect {effect.effect_type!r} failed: {e}")
     return data, warnings

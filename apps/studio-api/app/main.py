@@ -4,6 +4,7 @@ import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import get_config
 from .logging_setup import setup_logging
@@ -23,6 +24,10 @@ def create_app() -> FastAPI:
     cfg.ensure_dirs()
 
     app = FastAPI(title="mITyStudio API", version="0.1.0")
+    # only this computer's own names: a website that points its domain at
+    # 127.0.0.1 (DNS rebinding) must not reach the studio
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[
+        "localhost", "127.0.0.1", "testserver"])
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -108,8 +113,11 @@ def create_app() -> FastAPI:
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str):  # SPA fallback: every non-API route gets index.html
-            candidate = os.path.join(ui_dist, path)
-            if path and path != "index.html" and os.path.isfile(candidate):
+            root = os.path.realpath(ui_dist)
+            candidate = os.path.realpath(os.path.join(root, path))
+            # "../" or "C:/" must not reach files outside the interface
+            if path != "index.html" and os.path.isfile(candidate) \
+                    and candidate.startswith(root + os.sep):
                 return _FR(candidate)
             # always revalidate: index.html names the hashed files of ONE
             # build, so a cached copy breaks navigation after an update

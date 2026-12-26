@@ -1,8 +1,6 @@
 import { ref, watch } from 'vue'
 
-/** Theme + panel-layout preferences, persisted and applied globally.
- *  The layout toggles mirror the VS Code title-bar controls: left sidebar,
- *  bottom panel, right sidebar. */
+/** Theme + panel-layout preferences, persisted and applied globally. */
 
 export type Theme = 'dark' | 'light'
 
@@ -27,7 +25,6 @@ watch(theme, () => {
 })
 applyTheme()
 
-// ---- panel visibility (VS Code-style layout toggles) ----------------------
 function persistedFlag(key: string, dflt: boolean) {
   const v = ref(localStorage.getItem(key) !== null
     ? localStorage.getItem(key) === '1' : dflt)
@@ -35,9 +32,7 @@ function persistedFlag(key: string, dflt: boolean) {
   return v
 }
 
-export const showLeftPanel = persistedFlag('mity-panel-left', true)
-export const showBottomPanel = persistedFlag('mity-panel-bottom', true)
-export const showRightPanel = persistedFlag('mity-panel-right', true)
+export const showChat = persistedFlag('mity-panel-right', true)
 
 /** Running inside the Electron shell (integrated title bar active)? */
 export const isDesktop = navigator.userAgent.includes('Electron')

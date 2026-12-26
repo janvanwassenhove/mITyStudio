@@ -1,25 +1,28 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AudioWaveform, Cloud, Copy, Drum, Guitar, KeyboardMusic, Megaphone,
-         MessageSquare, Mic, Music, Music4, Pencil, Piano, Plus, Repeat,
-         Scissors, SlidersHorizontal, Sparkles, Trash2, Wind } from 'lucide-vue-next'
-import { api } from '../api/client'
-import { categoryColor, TRACK_COLORS, TYPE_ABBR } from '../lib/trackColors'
+import { Copy, Ellipsis, Mic, Piano, Plus, Scissors, SlidersHorizontal,
+         Sparkles, Trash2 } from 'lucide-vue-next'
+import { confirmAction } from '../composables/confirm'
+import { useMenu } from '../composables/menu'
+import { useGenerationStore } from '../stores/generation'
+import TrackIcon from './TrackIcon.vue'
+import { TRACK_COLORS } from '../lib/trackColors'
 import { useStudioStore } from '../stores/studio'
 import { usePlaybackStore } from '../stores/playback'
 import AddTrackDialog from './AddTrackDialog.vue'
 import GenerateSongDialog from './GenerateSongDialog.vue'
-import ContextMenu, { type MenuItem } from './ContextMenu.vue'
-import type { Clip, Track, VoiceProfile } from '../api/types'
+import ContextMenu from './ContextMenu.vue'
+import type { Clip, Track } from '../api/types'
 
 const { t } = useI18n()
 const studio = useStudioStore()
+const generation = useGenerationStore()
 const playback = usePlaybackStore()
 
 const pxPerBeat = ref(14)
-const TRACK_H = 56
-const LABEL_W = 236   // wide enough for the full control row — never overflow
+const TRACK_H = 68
+const LABEL_W = 264   // wide enough for the full control row — never overflow
                       // onto the clip lane
 
 const manifest = computed(() => studio.manifest)
@@ -64,125 +67,20 @@ function setVolume(trackId: string, v: number) {
   if (t) { t.volume = v; void save() }
 }
 
-// --- quick instrument switch: categorized catalog popover ------------------
-interface CatalogPreset { label: string; asset_id: string; soundfont: string; bank: number; program: number }
-interface CatalogCategory { category: string; presets: CatalogPreset[] }
-const CATEGORY_ICONS: Record<string, unknown> = {
-  'Piano & Keys': Piano, Organ: KeyboardMusic, Guitar: Guitar, Bass: AudioWaveform,
-  Strings: Music4, Brass: Megaphone, 'Sax & Winds': Wind, 'Voice & Choir': Mic,
-  'Synth Lead': KeyboardMusic, 'Synth Pad': Cloud, 'Drum Kits': Drum,
-  Percussion: Drum, FX: Sparkles, Other: Music,
-}
-const catIcon = (c: string) => CATEGORY_ICONS[c] ?? Music
-const catalog = ref<CatalogCategory[]>([])
-const instSwitch = ref<string | null>(null)
-const instQuery = ref('')
-const instCategory = ref('')
-
-async function openInstSwitch(trackId: string) {
-  instSwitch.value = instSwitch.value === trackId ? null : trackId
-  instQuery.value = ''
-  if (instSwitch.value && !catalog.value.length) {
-    catalog.value = await api.get<CatalogCategory[]>('/assets/instruments')
-    if (!instCategory.value && catalog.value.length) instCategory.value = catalog.value[0].category
-  }
-}
-
-type CatalogHit = CatalogPreset & { category: string }
-const instHits = computed<CatalogHit[]>(() => {
-  const q = instQuery.value.trim().toLowerCase()
-  if (q.length >= 2) {
-    return catalog.value
-      .flatMap((c) => c.presets.map((p) => ({ ...p, category: c.category })))
-      .filter((p) => p.label.toLowerCase().includes(q)).slice(0, 30)
-  }
-  const cat = catalog.value.find((c) => c.category === instCategory.value)
-  return (cat?.presets ?? []).slice(0, 100).map((p) => ({ ...p, category: cat!.category }))
-})
-
-async function pickInstrument(hit: CatalogPreset) {
-  const t = projTrack(instSwitch.value ?? '')
-  if (!t) return
-  t.instrument_config.soundfont_asset_id = hit.asset_id
-  t.instrument_config.bank = hit.bank
-  t.instrument_config.program = hit.program
-  instSwitch.value = null
-  await save()
-}
-const canSwitchInstrument = (type: string) =>
-  !['sample', 'lead_vocal', 'backing_vocal'].includes(type)
-const isVocal = (type: string) => ['lead_vocal', 'backing_vocal'].includes(type)
-
-// --- quick voice-profile switch for vocal tracks (mirrors instrument switch) -
-const voiceProfiles = ref<VoiceProfile[]>([])
-const voiceSwitch = ref<string | null>(null)
-
-async function openVoiceSwitch(trackId: string) {
-  voiceSwitch.value = voiceSwitch.value === trackId ? null : trackId
-  instSwitch.value = null
-  if (voiceSwitch.value && !voiceProfiles.value.length) {
-    voiceProfiles.value = await api.get<VoiceProfile[]>('/voice/profiles')
-  }
-}
-async function pickVoice(trackId: string, profileId: string) {
-  const t = projTrack(trackId)
-  if (!t) return
-  t.voice_profile_id = profileId || null
-  voiceSwitch.value = null
-  await save()
-}
-
-// --- quick sample switch for sample tracks (mirrors instrument switch) -----
-interface SampleHit { id: string; filename: string }
-const sampleSwitch = ref<string | null>(null)
-const sampleQuery = ref('')
-const sampleHits = ref<SampleHit[]>([])
-let sampleTimer: ReturnType<typeof setTimeout> | null = null
-
-async function searchSamples() {
-  const params = new URLSearchParams({ asset_type: 'sample' })
-  if (sampleQuery.value.trim()) params.set('text', sampleQuery.value.trim())
-  sampleHits.value = (await api.get<SampleHit[]>(`/assets/search?${params}`)).slice(0, 30)
-}
-function queueSampleSearch() {
-  if (sampleTimer) clearTimeout(sampleTimer)
-  sampleTimer = setTimeout(searchSamples, 300)
-}
-async function openSampleSwitch(trackId: string) {
-  sampleSwitch.value = sampleSwitch.value === trackId ? null : trackId
-  instSwitch.value = voiceSwitch.value = null
-  sampleQuery.value = ''
-  if (sampleSwitch.value) await searchSamples()
-}
-async function pickSample(trackId: string, hit: SampleHit) {
-  const t = projTrack(trackId)
-  if (!t) return
-  // the track's sample clips all play this sample from now on
-  for (const c of t.clips) {
-    if (c.clip_type === 'sample') c.source_asset_id = hit.id
-  }
-  sampleSwitch.value = null
-  await save()
-}
-
 // --- right-click context menus ----------------------------------------------
-const ctxMenu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null)
+const { menu: ctxMenu, openMenu } = useMenu()
 
 function trackMenu(e: MouseEvent, trackId: string) {
-  e.preventDefault()
   const track = projTrack(trackId)
   if (!track) return
   studio.selectedTrackId = trackId
-  ctxMenu.value = {
-    x: e.clientX, y: e.clientY,
-    items: [
+  openMenu(e, [
       { label: t('ctx.rename'), action: () => void renameTrack(track) },
       { label: t('ctx.duplicate'), action: () => void duplicateTrack(track) },
       { label: t('timeline.instrumentFx'), action: () => studio.openTrackInspector(trackId) },
       { label: t('inspector.removeTrack'), danger: true,
         action: () => void removeTrack(trackId) },
-    ],
-  }
+  ])
 }
 
 // inline track rename (Electron has no window.prompt())
@@ -223,19 +121,36 @@ async function duplicateTrack(track: Track) {
 }
 
 function clipMenu(e: MouseEvent, trackId: string, clipId: string) {
-  e.preventDefault()
-  e.stopPropagation()
   studio.selectedTrackId = trackId
   selectedClip.value = { trackId, clipId }
-  ctxMenu.value = {
-    x: e.clientX, y: e.clientY,
-    items: [
+  openMenu(e, [
       { label: t('studio.editor'), action: () => studio.openClipEditor(trackId, clipId) },
       { label: t('timeline.split'), action: () => void splitClip() },
       { label: t('timeline.duplicate'), action: () => void duplicateClip() },
       { label: t('timeline.deleteTip'), danger: true, action: () => void deleteClip() },
-    ],
+  ])
+}
+
+/** Clips with the keyboard: arrows move, Enter opens. Delete is global. */
+function clipKey(e: KeyboardEvent, trackId: string, clipId: string) {
+  const clip = projTrack(trackId)?.clips.find((c) => c.id === clipId)
+  if (!clip) return
+  if (e.key === 'Enter') { e.preventDefault(); studio.openClipEditor(trackId, clipId) }
+  const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+  if (!d) return
+  e.preventDefault()
+  clip.start_beat = Math.max(0, clip.start_beat + d * (e.shiftKey ? manifest.value?.beats_per_bar ?? 4 : 1))
+  clip.section_id = ''
+  const shown = manifest.value?.clips.find((c) => c.clip_id === clipId)
+  if (shown) {                                      // moves at once, saves when you stop
+    shown.start_beat = clip.start_beat
+    shown.end_beat = clip.start_beat + clip.duration_beats
   }
+  studio.queueSave()
+}
+function clipLabel(tl: TrackLayout, c: ClipLayout): string {
+  const bar = Math.floor(c.x / pxPerBeat.value / (manifest.value?.beats_per_bar ?? 4)) + 1
+  return t('timeline.clipLabel', { track: tl.track.name, bar })
 }
 
 // --- remove track (same confirm as the inspector) ---------------------------
@@ -243,29 +158,13 @@ async function removeTrack(trackId: string) {
   const p = studio.project
   const track = projTrack(trackId)
   if (!p || !track) return
-  if (!confirm(t('inspector.removeConfirm', { name: track.name }))) return
+  if (!await confirmAction({ title: t('inspector.removeConfirm', { name: track.name }),
+                             body: t('inspector.removeBody'), action: t('common.delete') })) return
   p.tracks = p.tracks.filter((x) => x.id !== trackId)
   if (studio.selectedTrackId === trackId) studio.selectedTrackId = null
   if (studio.selectedClip?.trackId === trackId) studio.selectedClip = null
   await save()
 }
-
-// --- click-outside closes the instrument / voice / sample popovers ----------
-function onDocPointerDown(e: PointerEvent) {
-  const el = e.target as HTMLElement | null
-  if (!el) return
-  if (instSwitch.value && !el.closest('.inst-pop') && !el.closest('.inst-toggle')) {
-    instSwitch.value = null
-  }
-  if (voiceSwitch.value && !el.closest('.voice-pop') && !el.closest('.voice-toggle')) {
-    voiceSwitch.value = null
-  }
-  if (sampleSwitch.value && !el.closest('.sample-pop') && !el.closest('.sample-toggle')) {
-    sampleSwitch.value = null
-  }
-}
-onMounted(() => window.addEventListener('pointerdown', onDocPointerDown))
-onBeforeUnmount(() => window.removeEventListener('pointerdown', onDocPointerDown))
 
 const color = (t: string) => TRACK_COLORS[t] ?? TRACK_COLORS.fx
 
@@ -418,6 +317,15 @@ function scrubEnd(e: PointerEvent) {
   scrubLane = null
 }
 
+function rulerKey(e: KeyboardEvent) {
+  const m = manifest.value
+  const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+  if (!m || (!d && e.key !== 'Home')) return
+  e.preventDefault()
+  const bar = (m.beats_per_bar * 60) / m.bpm
+  playback.seek(d ? Math.min(m.duration_seconds, Math.max(0, playback.playhead + d * bar)) : 0)
+}
+
 // ------- clip dragging (direct DOM transform while dragging) ---------------
 interface ClipDrag {
   trackId: string; clipId: string; el: HTMLElement
@@ -550,6 +458,7 @@ async function save() {
   try { await studio.saveProject() } finally { saving.value = false }
 }
 
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`
 const hasTracks = computed(() => (manifest.value?.tracks.length ?? 0) > 0)
 
 function findClip(): { track: Track; clip: Clip; index: number } | null {
@@ -665,14 +574,11 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
   e.preventDefault()
   if (mtrack.track_type === 'sample') return
   const beat = laneBeat(e, e.currentTarget as HTMLElement)
-  ctxMenu.value = {
-    x: e.clientX, y: e.clientY,
-    items: [
+  openMenu(e, [
       { label: t('ctx.addClipHere'),
         action: () => void createClipAt(mtrack.track_id, beat) },
       { label: t('timeline.addTrack'), action: () => { showAddTrack.value = true } },
-    ],
-  }
+  ])
 }
 </script>
 
@@ -682,19 +588,21 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
   </div>
   <div v-else class="timeline-root">
     <div class="zoom-bar">
-      <span class="dim small">{{ $t('timeline.zoom') }}</span>
-      <input type="range" min="4" max="48" v-model.number="pxPerBeat" style="width: 100px" />
-      <span class="sep" />
-      <button class="tb primary" :disabled="saving" @click="showAddTrack = true"><Plus class="icon" :size="13" /> {{ $t('timeline.addTrack') }}</button>
-      <button class="tb" :disabled="saving" @click="showGenerateSong = true"><Sparkles class="icon" :size="13" /> {{ $t('genSong.button') }}</button>
-      <span class="sep" />
-      <button class="tb" :disabled="!selectedClip || saving" :title="$t('timeline.splitTip')" @click="splitClip"><Scissors class="icon" :size="13" /> {{ $t('timeline.split') }}</button>
-      <button class="tb" :disabled="!selectedClip || saving" :title="$t('timeline.duplicateTip')" @click="duplicateClip"><Copy class="icon" :size="13" /> {{ $t('timeline.duplicate') }}</button>
-      <button class="tb danger" :disabled="!selectedClip || saving" :title="$t('timeline.deleteTip')" @click="deleteClip"><Trash2 class="icon" :size="13" /> {{ $t('timeline.clip') }}</button>
+      <button class="tb primary" :disabled="saving" @click="showAddTrack = true"><Plus class="icon" :size="14" aria-hidden="true" /> {{ $t('timeline.addTrack') }}</button>
+      <template v-if="selectedClip">
+        <span class="sep" />
+        <span class="note">{{ $t('timeline.chosenClip') }}</span>
+        <button class="icon-btn" :disabled="saving" :title="$t('timeline.splitTip')" :aria-label="$t('timeline.splitTip')" @click="splitClip"><Scissors :size="16" aria-hidden="true" /></button>
+        <button class="icon-btn" :disabled="saving" :title="$t('timeline.duplicateTip')" :aria-label="$t('timeline.duplicateTip')" @click="duplicateClip"><Copy :size="16" aria-hidden="true" /></button>
+        <button class="icon-btn" :disabled="saving" :title="$t('timeline.deleteTip')" :aria-label="$t('timeline.deleteTip')" @click="deleteClip"><Trash2 :size="16" aria-hidden="true" /></button>
+      </template>
       <span class="spacer" />
-      <span class="dim small">{{ $t('timeline.barsSeconds', { bars: manifest.total_bars, s: manifest.duration_seconds.toFixed(1) }) }}<template v-if="saving"> · {{ $t('common.saving') }}</template></span>
+      <label class="zoom dim small">{{ $t('timeline.zoom') }}
+        <input type="range" min="4" max="48" v-model.number="pxPerBeat" /></label>
+      <span class="dim small">{{ $t('timeline.barsLength', { bars: manifest.total_bars, time: clock(manifest.duration_seconds) }) }}<template v-if="saving"> · {{ $t('common.saving') }}</template></span>
     </div>
-    <div v-if="!hasTracks" class="starter">
+    <p v-if="!hasTracks && generation.busy" class="starter dim">{{ $t('genSong.busy') }}</p>
+    <div v-else-if="!hasTracks" class="starter">
       <p class="dim">{{ $t('timeline.emptySong') }}</p>
       <div class="starter-btns">
         <button class="starter-card" @click="showGenerateSong = true">
@@ -712,11 +620,6 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
           <strong>{{ $t('timeline.addVocals') }}</strong>
           <span class="dim small">{{ $t('timeline.addVocalsBlurb') }}</span>
         </button>
-        <div class="starter-card static">
-          <MessageSquare class="starter-icon" :size="30" />
-          <strong>{{ $t('timeline.orChat') }}</strong>
-          <span class="dim small">{{ $t('timeline.orChatBlurb') }}</span>
-        </div>
       </div>
     </div>
     <div v-show="hasTracks" ref="scrollEl" class="scroll-area">
@@ -728,7 +631,10 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
           <!-- ruler -->
           <div class="row ruler-row">
             <div class="label small dim" :style="{ width: LABEL_W + 'px' }">{{ $t('timeline.bars') }}</div>
-            <div class="lane ruler" :style="{ width: contentWidth + 'px' }" @pointerdown="scrubStart">
+            <div class="lane ruler" role="slider" tabindex="0" :aria-label="$t('timeline.position')"
+                 aria-valuemin="0" :aria-valuemax="Math.round(manifest.duration_seconds)"
+                 :aria-valuenow="Math.round(playback.playhead)"
+                 :style="{ width: contentWidth + 'px' }" @pointerdown="scrubStart" @keydown="rulerKey">
               <div v-for="b in bars" :key="b.label" class="bar-tick" :style="{ left: b.x + 'px' }">
                 <span class="bar-num">{{ b.label }}</span>
               </div>
@@ -749,15 +655,13 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
         <div v-for="tl in layout" :key="tl.track.track_id" class="row track-row"
              :class="{ selected: studio.selectedTrackId === tl.track.track_id }"
              @click="studio.selectedTrackId = tl.track.track_id">
-          <div class="label track-label" :class="{ 'pop-open': instSwitch === tl.track.track_id || voiceSwitch === tl.track.track_id }"
+          <div class="label track-label"
                :style="{ width: LABEL_W + 'px' }"
                :title="$t('timeline.dblClickInspector')"
                @dblclick="studio.openTrackInspector(tl.track.track_id)"
                @contextmenu="trackMenu($event, tl.track.track_id)">
             <div class="label-top">
-              <span class="type-chip" :style="{ background: color(tl.track.track_type) }"
-                    :title="$t('timeline.trackType') + ': ' + tl.track.track_type.replace('_', ' ')">
-                {{ TYPE_ABBR[tl.track.track_type] ?? '??' }}</span>
+              <TrackIcon class="type-icon" :type="tl.track.track_type" colored />
               <input v-if="renamingTrackId === tl.track.track_id"
                      ref="trackRenameInput" v-model="trackRenameDraft"
                      class="track-rename" @click.stop
@@ -768,87 +672,23 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
             </div>
             <div class="label-controls" @dblclick.stop>
               <button class="mini" :class="{ mute: projTrack(tl.track.track_id)?.mute }"
-                      :title="$t('timeline.muteTip')"
+                      :title="$t('timeline.muteTip')" :aria-label="$t('mixer.muteOf', { name: tl.track.name })"
+                      :aria-pressed="!!projTrack(tl.track.track_id)?.mute"
                       @click.stop="toggleMute(tl.track.track_id)">M</button>
               <button class="mini" :class="{ solo: projTrack(tl.track.track_id)?.solo }"
-                      :title="$t('timeline.soloTip')"
+                      :title="$t('timeline.soloTip')" :aria-label="$t('mixer.soloOf', { name: tl.track.name })"
+                      :aria-pressed="!!projTrack(tl.track.track_id)?.solo"
                       @click.stop="toggleSolo(tl.track.track_id)">S</button>
               <input class="mini-vol" type="range" min="0" max="1.5" step="0.01" :title="$t('timeline.volume')"
+                     :aria-label="$t('mixer.volumeOf', { name: tl.track.name })"
                      :value="projTrack(tl.track.track_id)?.volume ?? 1"
                      @click.stop
                      @input="setVolume(tl.track.track_id, Number(($event.target as HTMLInputElement).value))" />
-              <button v-if="canSwitchInstrument(tl.track.track_type)" class="mini inst-toggle"
-                      :title="$t('timeline.switchInstrument')"
-                      @click.stop="openInstSwitch(tl.track.track_id)"><SlidersHorizontal class="icon" :size="11" /></button>
-              <button v-if="isVocal(tl.track.track_type)" class="mini voice-toggle"
-                      :title="$t('timeline.switchVoice')"
-                      @click.stop="openVoiceSwitch(tl.track.track_id)"><Mic class="icon" :size="11" /></button>
-              <button v-if="tl.track.track_type === 'sample'" class="mini sample-toggle"
-                      :title="$t('timeline.switchSample')"
-                      @click.stop="openSampleSwitch(tl.track.track_id)"><Repeat class="icon" :size="11" /></button>
-              <button class="mini" :title="$t('timeline.instrumentFx')"
-                      @click.stop="studio.openTrackInspector(tl.track.track_id)"><Pencil class="icon" :size="11" /></button>
-              <button class="mini danger" :title="$t('inspector.removeTrack')"
-                      @click.stop="removeTrack(tl.track.track_id)"><Trash2 class="icon" :size="11" /></button>
-            </div>
-            <div v-if="instSwitch === tl.track.track_id" class="inst-pop" @click.stop @dblclick.stop>
-              <input v-model="instQuery" :placeholder="$t('timeline.searchInstruments')"
-                     autofocus @pointerdown.stop />
-              <div v-if="instQuery.trim().length < 2" class="cat-row">
-                <button v-for="c in catalog" :key="c.category" class="cat-chip"
-                        :class="{ on: instCategory === c.category }"
-                        :title="c.category"
-                        :style="{ background: `linear-gradient(135deg, ${categoryColor(c.category)}33, ${categoryColor(c.category)}18)`,
-                                  color: categoryColor(c.category) }"
-                        @click="instCategory = c.category">
-                  <component :is="catIcon(c.category)" class="icon" :size="14" />
-                </button>
-              </div>
-              <div v-if="instQuery.trim().length < 2" class="dim tiny cat-name">
-                <component :is="catIcon(instCategory)" class="icon" :size="11"
-                           :style="{ color: categoryColor(instCategory) }" /> {{ instCategory }}
-              </div>
-              <div class="inst-hits">
-                <div v-for="(h, i) in instHits" :key="i" class="inst-hit" @click="pickInstrument(h)">
-                  <span class="hit-badge" :style="{ background: `linear-gradient(135deg, ${categoryColor(h.category)}, ${categoryColor(h.category)}88)` }">
-                    <component :is="catIcon(h.category)" class="icon" :size="12" />
-                  </span>
-                  <strong>{{ h.label }}</strong>
-                </div>
-                <div v-if="!instHits.length" class="dim small" style="padding: 6px">
-                  {{ catalog.length ? $t('timeline.noMatches') : $t('timeline.loadingInstruments') }}
-                </div>
-              </div>
-            </div>
-            <!-- sample picker for sample tracks -->
-            <div v-if="sampleSwitch === tl.track.track_id" class="inst-pop sample-pop" @click.stop @dblclick.stop>
-              <input v-model="sampleQuery" :placeholder="$t('samples.searchPh')"
-                     autofocus @input="queueSampleSearch" @pointerdown.stop />
-              <div class="inst-hits">
-                <div v-for="h in sampleHits" :key="h.id" class="inst-hit" @click="pickSample(tl.track.track_id, h)">
-                  <Repeat class="icon hit-icon" :size="13" :style="{ color: color('sample') }" />
-                  <strong>{{ h.filename }}</strong>
-                </div>
-                <div v-if="!sampleHits.length" class="dim small" style="padding: 6px">{{ $t('timeline.noMatches') }}</div>
-              </div>
-            </div>
-            <!-- voice-profile picker for vocal tracks -->
-            <div v-if="voiceSwitch === tl.track.track_id" class="inst-pop voice-pop" @click.stop @dblclick.stop>
-              <div class="inst-hits">
-                <div class="inst-hit" :class="{ on: !projTrack(tl.track.track_id)?.voice_profile_id }"
-                     @click="pickVoice(tl.track.track_id, '')">
-                  <Sparkles class="icon hit-icon" :size="14" /><strong>{{ $t('timeline.syntheticVoice') }}</strong>
-                </div>
-                <div v-for="vp in voiceProfiles" :key="vp.id" class="inst-hit"
-                     :class="{ on: projTrack(tl.track.track_id)?.voice_profile_id === vp.id }"
-                     @click="pickVoice(tl.track.track_id, vp.id)">
-                  <Mic class="icon hit-icon" :size="14" :style="{ color: color(tl.track.track_type) }" />
-                  <strong>{{ vp.name }}</strong>
-                </div>
-                <div v-if="!voiceProfiles.length" class="dim small" style="padding: 6px">
-                  {{ $t('timeline.noVoices') }}
-                </div>
-              </div>
+              <button class="mini" :title="$t('timeline.instrumentFx')" :aria-label="$t('timeline.instrumentFx')"
+                      @click.stop="studio.openTrackInspector(tl.track.track_id)"><SlidersHorizontal class="icon" :size="14" aria-hidden="true" /></button>
+              <button class="mini" aria-haspopup="menu" :title="$t('ctx.more', { name: tl.track.name })"
+                      :aria-label="$t('ctx.more', { name: tl.track.name })"
+                      @click="trackMenu($event, tl.track.track_id)"><Ellipsis class="icon" :size="14" aria-hidden="true" /></button>
             </div>
           </div>
           <div class="lane track-lane" :style="{ width: contentWidth + 'px', height: TRACK_H + 'px' }"
@@ -856,13 +696,16 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
                @dblclick.self="laneDblClick($event, tl.track)"
                @contextmenu="laneMenu($event, tl.track)">
             <div
-              v-for="c in tl.clips" :key="c.clipId" class="clip"
+              v-for="c in tl.clips" :key="c.clipId" class="clip" role="button" tabindex="0"
+              :aria-label="clipLabel(tl, c)"
               :class="{ selected: selectedClip?.clipId === c.clipId }"
               :style="{ left: c.x + 'px', width: c.w + 'px', borderColor: color(tl.track.track_type) }"
               :title="$t('timeline.clipTip')"
               @pointerdown.stop="clipPointerDown($event, tl.track.track_id, c.clipId)"
               @dblclick.stop="studio.openClipEditor(tl.track.track_id, c.clipId)"
               @contextmenu="clipMenu($event, tl.track.track_id, c.clipId)"
+              @focus="studio.selectedTrackId = tl.track.track_id; selectedClip = { trackId: tl.track.track_id, clipId: c.clipId }"
+              @keydown.self="clipKey($event, tl.track.track_id, c.clipId)"
             >
               <svg v-if="c.wavePath" class="notes-svg"
                    :viewBox="`0 0 200 ${TRACK_H - 6}`" preserveAspectRatio="none">
@@ -886,8 +729,7 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
     </div>
     <AddTrackDialog v-if="showAddTrack" @close="showAddTrack = false" />
     <GenerateSongDialog v-if="showGenerateSong" @close="showGenerateSong = false" />
-    <ContextMenu v-if="ctxMenu" :x="ctxMenu.x" :y="ctxMenu.y" :items="ctxMenu.items"
-                 @close="ctxMenu = null" />
+    <ContextMenu v-if="ctxMenu" v-bind="ctxMenu" @close="ctxMenu = null" />
   </div>
 </template>
 
@@ -897,15 +739,15 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
 .zoom-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); flex: none; flex-wrap: wrap; }
 .spacer { flex: 1; }
 .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
-.small { font-size: 11px; }
+.small { font-size: var(--font-xs); }
 .starter { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
 .starter-btns { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
 .starter-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 20px; width: 200px; border-radius: 12px; }
 .starter-card:hover:not(.static) { border-color: var(--accent); background: var(--bg-elevated); }
-.starter-card.static { border: 1px dashed var(--border); background: transparent; cursor: default; }
 .starter-icon { color: var(--accent); }
-.tb { padding: 3px 9px; font-size: 12px; }
-.tb.danger:not(:disabled) { border-color: var(--err); color: var(--err); }
+.tb { padding: 5px 10px; font-size: var(--font-sm); }
+.zoom { display: flex; align-items: center; gap: 6px; }
+.zoom input { width: 90px; }
 .scroll-area { flex: 1; overflow: auto; }
 .grid { min-width: 100%; position: relative; }
 /* the bars/time + sections header stays pinned to the top of the scroll
@@ -917,42 +759,25 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
 .row { display: flex; border-bottom: 1px solid var(--border); }
 .label { flex: none; padding: 4px 8px; display: flex; align-items: center; gap: 6px; position: sticky; left: 0; background: var(--bg-panel); z-index: 5; border-right: 1px solid var(--border); }
 .ruler-row .label, .row .label.small { overflow: hidden; }
-.track-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.track-rename { font-size: 12px; padding: 1px 4px; width: 100%; min-width: 0; }
+.track-name { font-size: var(--font-xs); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track-rename { font-size: var(--font-xs); padding: 1px 4px; width: 100%; min-width: 0; }
 .track-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.type-chip { flex: none; font-size: 8px; font-weight: 800; color: #101216; border-radius: 4px; padding: 1px 4px; letter-spacing: 0.04em; }
+.type-icon { flex: none; }
 .track-label { flex-direction: column; align-items: stretch !important; gap: 3px !important; justify-content: center; cursor: default; overflow: hidden; }
-.track-label.pop-open { z-index: 30; }
 .label-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .label-controls { display: flex; align-items: center; gap: 3px; flex-wrap: nowrap; min-width: 0; }
-.mini { padding: 0 6px; font-size: 10px; height: 18px; line-height: 1; }
-.mini.danger:hover { border-color: var(--err); color: var(--err); }
+.mini { padding: 0 6px; font-size: var(--font-xs); height: 26px; min-width: 26px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .mini.mute { background: var(--warn); color: #000; border-color: var(--warn); }
 .mini.solo { background: var(--ok); color: #000; border-color: var(--ok); }
 .mini-vol { width: 48px; min-width: 28px; flex: 1 1 auto; height: 14px; }
-.inst-pop { position: absolute; top: 100%; left: 4px; width: 280px; background: var(--bg-elevated); border: 1px solid var(--accent); border-radius: 8px; padding: 6px; z-index: 20; box-shadow: 0 6px 18px rgba(0,0,0,0.6); }
-.inst-pop input { width: 100%; }
-.cat-row { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 5px; }
-.cat-chip { padding: 2px 5px; font-size: 14px; border-radius: 5px; border: 1px solid transparent; background: transparent; }
-.cat-chip.on { border-color: var(--accent); background: var(--bg-panel); }
-.cat-name { padding: 3px 4px 0; }
-.tiny { font-size: 10px; }
-.inst-hits { max-height: 170px; overflow-y: auto; margin-top: 4px; }
-.inst-hit { padding: 3px 6px; border-radius: 4px; cursor: pointer; display: flex; align-items: center; gap: 7px; }
-.inst-hit:hover { background: var(--bg-panel); }
-.inst-hit.on { background: var(--bg-panel); outline: 1px solid var(--accent); }
-.inst-hit strong { font-size: 12px; font-weight: 500; }
-.hit-icon { flex: none; opacity: 0.9; }
-.hit-badge { flex: none; width: 20px; height: 20px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: #101216; }
-.cat-chip.on { outline: 2px solid currentColor; outline-offset: -1px; }
-.voice-pop { width: 220px; }
-.small { font-size: 10px; }
+.tiny { font-size: var(--font-xs); }
+.small { font-size: var(--font-xs); }
 .lane { position: relative; flex: none; }
 .ruler { height: 24px; cursor: pointer; }
 .bar-tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--border); pointer-events: none; }
-.bar-num { font-size: 9px; color: var(--text-dim); padding-left: 2px; }
+.bar-num { font-size: var(--font-xs); color: var(--text-dim); padding-left: 2px; }
 .section-lane { height: 26px; background: rgba(0,0,0,0.15); cursor: pointer; }
-.section-block { position: absolute; top: 3px; bottom: 3px; background: var(--bg-elevated); border: 1px solid var(--accent-2); border-radius: 4px; font-size: 11px; padding: 1px 6px; overflow: hidden; white-space: nowrap; pointer-events: none; }
+.section-block { position: absolute; top: 3px; bottom: 3px; background: var(--bg-elevated); border: 1px solid var(--accent-2); border-radius: 4px; font-size: var(--font-xs); padding: 1px 6px; overflow: hidden; white-space: nowrap; pointer-events: none; }
 .track-row.selected .label { outline: 1px solid var(--accent); outline-offset: -1px; }
 .track-lane { background: rgba(0,0,0,0.1); }
 .clip { position: absolute; top: 3px; bottom: 3px; border: 1px solid; border-radius: 4px; background: rgba(255,255,255,0.05); overflow: hidden; cursor: grab; }

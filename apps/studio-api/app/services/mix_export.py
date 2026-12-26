@@ -210,9 +210,8 @@ def export_mix(project: SongProject, formats: list[str],
                     status="running", started_at=now_iso())
     _save_job(job)
     try:
-        errors = project_repo.validate_references(project)
-        if errors:
-            raise MixdownError("project validation failed: " + "; ".join(errors))
+        # rendering replaces a missing sound; say so instead of refusing
+        job.warnings.extend(project_repo.validate_references(project))
 
         ensure_stems(project, job)
         master = mixdown(project, job)
@@ -280,6 +279,8 @@ def export_package(project: SongProject) -> ExportJob:
                     status="running", started_at=now_iso())
     _save_job(job)
     try:
+        # the ZIP holds the song as it is now, not as it was last played
+        ensure_stems(project, job)
         pkg_dir = cfg.exports_dir / project.id / "package"
         if pkg_dir.exists():
             shutil.rmtree(pkg_dir)  # regenerated content only, safe to replace

@@ -1,70 +1,38 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Mic } from 'lucide-vue-next'
-import { api } from '../api/client'
-import ChatGptLogin from './ChatGptLogin.vue'
+import { Mic, Sparkles } from 'lucide-vue-next'
+import { api, ApiError } from '../api/client'
 import type { ChatResponse } from '../api/types'
 import { currentLocale } from '../i18n'
+import { isDesktop } from '../composables/uiPrefs'
+import { useAiStore, type Billing } from '../stores/ai'
+import { useGenerationStore } from '../stores/generation'
 import { useStudioStore } from '../stores/studio'
+import AiBadge from './AiBadge.vue'
+import GenerateSongDialog from './GenerateSongDialog.vue'
 
 const { t, te } = useI18n()
 const studio = useStudioStore()
-
-// --- inline provider/model selection (mirrors Settings, saved on change) ----
-interface LlmSettings { provider: string; model: string; base_url: string; providers: string[]; temperature: number; max_tokens: number }
-const llm = ref<LlmSettings | null>(null)
-const models = ref<string[]>([])
-
-async function loadLlm() {
-  llm.value = await api.get<LlmSettings>('/settings/llm')
-  await loadModels()
-}
-async function loadModels() {
-  const s = llm.value
-  if (!s || s.provider === 'mock') { models.value = []; return }
-  try {
-    const r = await api.get<{ models: string[] }>(
-      `/settings/llm/models?provider=${s.provider}&base_url=${encodeURIComponent(s.base_url)}`)
-    models.value = r.models
-  } catch { models.value = [] }
-}
-async function saveLlm() {
-  const s = llm.value
-  if (!s) return
-  if (!models.value.includes(s.model) && models.value.length) s.model = models.value[0]
-  llm.value = await api.put<LlmSettings>('/settings/llm', {
-    provider: s.provider, model: s.model, base_url: s.base_url,
-    temperature: s.temperature, max_tokens: s.max_tokens,
-  })
-}
-async function onProviderChange() {
-  if (!llm.value) return
-  llm.value.model = ''
-  await loadModels()
-  await saveLlm()
-}
-async function onChatGptChange() {
-  await loadModels()
-  if (models.value.length) await saveLlm()
-}
-const PROVIDER_LABELS: Record<string, string> = {
-  chatgpt: 'ChatGPT', claude_code: 'Claude Code', anthropic: 'Claude API',
-  openai: 'OpenAI API',
-}
-onMounted(loadLlm)
+const ai = useAiStore()
+const generation = useGenerationStore()
+const showGenerate = ref(false)
 
 // --- speech-to-text via the Web Speech API ----------------------------------
 const STT_LANGS: Record<string, string> = { en: 'en-US', nl: 'nl-NL', fr: 'fr-FR', de: 'de-DE' }
 const listening = ref(false)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const SR = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition
+const SR = isDesktop ? null   // the desktop app has no speech service behind this API
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  : (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition
+const sttError = ref('')
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let recognizer: any = null
 
 function toggleDictation() {
   if (!SR) return
   if (listening.value) { recognizer?.stop(); return }
+  sttError.value = ''
   recognizer = new SR()
   recognizer.lang = STT_LANGS[currentLocale()] ?? 'en-US'
   recognizer.interimResults = true
@@ -75,18 +43,24 @@ function toggleDictation() {
       .map((i) => ev.results[i][0].transcript).join('')).trimStart()
   }
   recognizer.onend = () => { listening.value = false }
-  recognizer.onerror = () => { listening.value = false }
+  recognizer.onerror = (ev: { error?: string }) => {
+    listening.value = false
+    if (ev.error === 'aborted') return
+    sttError.value = t(ev.error === 'no-speech' ? 'chat.sttNothing'
+      : ev.error === 'not-allowed' ? 'chat.sttDenied' : 'chat.sttFailed')
+  }
   recognizer.start()
   listening.value = true
 }
 onUnmounted(() => recognizer?.stop())
 
-interface LlmUsage { model: string; input_tokens: number; output_tokens: number; error_kind?: string }
+interface LlmUsage { model: string; input_tokens: number; output_tokens: number; error_kind?: string; via?: string; billing?: Billing }
 interface ChatMsg {
   role: 'user' | 'assistant'
   text: string
   operations?: ChatResponse['operations']
   usage?: LlmUsage
+  failed?: boolean
 }
 
 // Chat history belongs to the SONG, not the app: switching projects used to
@@ -96,14 +70,12 @@ const messages = ref<ChatMsg[]>([])
 const input = ref('')
 const busy = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)
-const sessionTokens = ref(0)
 
 const CHAT_KEY = (id: string) => `mity-chat-${id}`
 const MAX_STORED = 60
 
 function loadChat(projectId: string | undefined) {
   messages.value = []
-  sessionTokens.value = 0
   if (!projectId) return
   try {
     const raw = localStorage.getItem(CHAT_KEY(projectId))
@@ -119,6 +91,34 @@ function saveChat() {
       JSON.stringify(messages.value.slice(-MAX_STORED)))
   } catch { /* quota — history is a convenience, never break the chat */ }
 }
+
+/** Add to the song it belongs to, even if another one is open by now. */
+function append(projectId: string, msg: ChatMsg) {
+  if (studio.project?.id === projectId) { messages.value.push(msg); return }
+  try {
+    const old = JSON.parse(localStorage.getItem(CHAT_KEY(projectId)) ?? '[]') as ChatMsg[]
+    localStorage.setItem(CHAT_KEY(projectId), JSON.stringify([...old, msg].slice(-MAX_STORED)))
+  } catch { /* history is a convenience */ }
+}
+
+/** Which AI wrote this answer, and over which bill it went. */
+function source(u: LlmUsage): string {
+  if (!u.via || !u.billing || u.billing === 'none') return ''   // the badge says so
+  const who = t('ai.via.' + u.billing, { name: u.via })
+  const n = u.input_tokens + u.output_tokens
+  return [who, u.model, n ? t('chat.tokens', { n: fmtTok(n) }) : '']
+    .filter(Boolean).join(' · ')
+}
+/** A known failure in plain words; '' when there is only the raw message. */
+function errText(u?: LlmUsage): string {
+  if (!u?.error_kind) return ''
+  const key = 'chat.err.' + (u.error_kind === 'offline' && u.billing === 'local' ? 'offline_local' : u.error_kind)
+  return te(key) ? t(key, { name: u.via ?? '' }) : ''
+}
+const applied = (m: ChatMsg) => m.operations?.filter((o) => o.applied) ?? []
+/** The AI answered as if it worked, but none of it was accepted. */
+const nothingDone = (m: ChatMsg) => !!rejected(m).length && !applied(m).length
+const rejected = (m: ChatMsg) => m.operations?.filter((o) => !o.applied) ?? []
 
 watch(() => studio.project?.id, (id) => loadChat(id), { immediate: true })
 watch(messages, saveChat, { deep: true })
@@ -155,58 +155,18 @@ function stopThinking() {
 onUnmounted(stopThinking)
 
 // launchable example prompts shown while the chat is empty
-const EXAMPLE_KEYS = ['fullSong', 'addChorus', 'lyrics', 'faster'] as const
+const EXAMPLE_KEYS = ['addChorus', 'lyrics', 'faster'] as const
 
 function sendExample(key: string) {
   input.value = t('chat.ex.' + key)
   void send()
 }
 
-// --- full-song pipeline progress: one assistant message that live-updates --
-interface GenJob {
-  status: 'running' | 'done' | 'error'
-  stage: string
-  progress: number
-  summary?: string
-  error?: string
-}
-let genTimer: ReturnType<typeof setInterval> | null = null
-
-function trackGenerateJob(projectId: string, jobId: string) {
-  // reactive(): the interval mutates msg.text later — a raw object pushed
-  // into the array would update silently without re-rendering
-  const msg = reactive<ChatMsg>({ role: 'assistant', text: '♪ …' })
-  messages.value.push(msg)
-  if (genTimer) clearInterval(genTimer)
-  genTimer = setInterval(async () => {
-    try {
-      const j = await api.get<GenJob>(
-        `/projects/${projectId}/generate-song/${jobId}`)
-      const key = `genSong.stage.${j.stage}`
-      const stage = te(key) ? t(key) : j.stage
-      msg.text = `♪ ${stage} ${Math.round((j.progress ?? 0) * 100)}%`
-      if (j.status === 'done') {
-        if (genTimer) clearInterval(genTimer)
-        genTimer = null
-        msg.text = t('genSong.done') + (j.summary ? ` (${j.summary})` : '')
-        await studio.reloadCurrent()
-      } else if (j.status === 'error') {
-        if (genTimer) clearInterval(genTimer)
-        genTimer = null
-        msg.text = t('genSong.failed') + (j.error ? `: ${j.error}` : '')
-      }
-    } catch { /* transient — keep polling */ }
-  }, 1200)
-}
-onUnmounted(() => { if (genTimer) clearInterval(genTimer) })
-
 async function send() {
   const text = input.value.trim()
   if (!text || busy.value) return
-  if (!studio.project) {
-    messages.value.push({ role: 'assistant', text: t('chat.noProject') })
-    return
-  }
+  const projectId = studio.project?.id
+  if (!projectId) return
   input.value = ''
   messages.value.push({ role: 'user', text })
   busy.value = true
@@ -214,19 +174,19 @@ async function send() {
   await nextTick()
   scrollEl.value?.scrollTo({ top: scrollEl.value.scrollHeight })
   try {
-    const res = await api.post<ChatResponse>(`/projects/${studio.project.id}/chat`,
+    const res = await api.post<ChatResponse>(`/projects/${projectId}/chat`,
       { message: text, language: currentLocale() })
     const usage = (res as ChatResponse & { usage?: LlmUsage }).usage
-    messages.value.push({ role: 'assistant', text: res.reply,
-                          operations: res.operations, usage })
-    if (usage) sessionTokens.value += (usage.input_tokens + usage.output_tokens)
+    append(projectId, { role: 'assistant', text: res.reply,
+                        operations: res.operations, usage })
     if (res.job?.kind === 'generate_song') {
-      // full-song pipeline started in the background: live progress here
-      trackGenerateJob(studio.project.id, res.job.job_id)
+      generation.track(projectId, res.job.job_id)   // progress above the timeline
     }
-    await studio.reloadCurrent()
+    if (usage?.error_kind) void ai.refresh()
+    if (studio.project?.id === projectId) await studio.reloadCurrent()
   } catch (e) {
-    messages.value.push({ role: 'assistant', text: `Error: ${String(e)}` })
+    const why = e instanceof ApiError && typeof e.detail === 'string' ? e.detail : String(e)
+    append(projectId, { role: 'assistant', failed: true, text: t('chat.failed', { why }) })
   } finally {
     busy.value = false
     stopThinking()
@@ -238,100 +198,99 @@ async function send() {
 
 <template>
   <div class="chat">
-    <div v-if="llm" class="llm-bar">
-      <select v-model="llm.provider" class="llm-sel" :title="t('settings.provider')" @change="onProviderChange">
-        <option v-for="p in llm.providers" :key="p" :value="p">{{ PROVIDER_LABELS[p] ?? p }}</option>
-      </select>
-      <select v-if="models.length" v-model="llm.model" class="llm-sel model" :title="t('settings.model')" @change="saveLlm">
-        <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
-      </select>
-      <span v-else-if="llm.provider !== 'mock'" class="dim tiny">{{ llm.model }}</span>
+    <div class="top">
+      <AiBadge />
+      <p v-if="ai.blocked" class="note">{{ t('chat.blocked') }}
+        <RouterLink to="/settings#ai">{{ t('ai.fix') }}</RouterLink></p>
     </div>
-    <ChatGptLogin v-if="llm?.provider === 'chatgpt'" compact class="gpt-bar" @change="onChatGptChange" />
-    <div ref="scrollEl" class="messages">
+    <div ref="scrollEl" class="messages" role="log" tabindex="0" :aria-label="t('studio.chat')">
       <div v-if="!messages.length" class="hint-block">
-        <div class="dim hint">{{ t('chat.tryOne') }}</div>
+        <div class="note">{{ t('chat.tryOne') }}</div>
         <button v-for="k in EXAMPLE_KEYS" :key="k" class="example"
                 :disabled="busy" @click="sendExample(k)">
           {{ t('chat.ex.' + k) }}
         </button>
       </div>
       <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
-        <div class="bubble" :class="{ 'err-bubble': m.usage?.error_kind }">{{ m.text }}</div>
-        <div v-if="m.usage?.error_kind && m.usage.error_kind !== 'error'" class="err-hint">
-          {{ t('chat.err.' + m.usage.error_kind) }}
+        <span class="sr-only">{{ m.role === 'user' ? t('chat.you') : t('chat.studio') }}</span>
+        <div class="bubble" :class="{ 'err-bubble': m.failed || m.usage?.error_kind || nothingDone(m) }">
+          <template v-if="errText(m.usage)">{{ errText(m.usage) }}
+            <RouterLink to="/settings#ai">{{ t('ai.fix') }}</RouterLink></template>
+          <template v-else-if="nothingDone(m)">{{ t('chat.nothingDone') }}</template>
+          <template v-else>{{ m.text }}</template>
         </div>
-        <div v-else-if="m.usage && (m.usage.input_tokens || m.usage.output_tokens)" class="usage dim">
-          {{ m.usage.model }} · {{ fmtTok(m.usage.input_tokens) }} → {{ fmtTok(m.usage.output_tokens) }} tokens
-        </div>
-        <ul v-if="m.operations?.length" class="ops">
-          <li v-for="(op, j) in m.operations" :key="j" :class="{ failed: !op.applied }">
-            <span class="op-type">{{ op.op_type }}</span> — {{ op.summary }}
-            <span v-if="op.error" class="err-text">({{ op.error }})</span>
-          </li>
+        <div v-if="m.usage && source(m.usage)" class="usage dim">{{ source(m.usage) }}</div>
+        <details v-if="errText(m.usage) || nothingDone(m)"><summary>{{ t('common.details') }}</summary>
+          <p class="note">{{ m.text }}</p>
+          <p v-for="(op, j) in errText(m.usage) ? [] : rejected(m)" :key="j" class="note">{{ op.error }}</p></details>
+        <ul v-else-if="rejected(m).length" class="ops failed">
+          <li v-for="(op, j) in rejected(m)" :key="j">{{ op.summary }} {{ op.error }}</li>
         </ul>
+        <details v-if="applied(m).length">
+          <summary>{{ t('chat.changes', { n: applied(m).length }, applied(m).length) }}</summary>
+          <ul class="ops"><li v-for="(op, j) in applied(m)" :key="j">{{ op.summary }}</li></ul>
+        </details>
       </div>
       <div v-if="busy" class="thinking">
         <span class="eq" aria-hidden="true"><i /><i /><i /><i /><i /></span>
         <span class="think-text">{{ thinkingText }}</span>
-        <span v-if="elapsed >= 3" class="think-time dim">· {{ t('chat.elapsedS', { s: elapsed }) }}</span>
+        <span v-if="elapsed >= 3" class="think-time dim" aria-hidden="true">· {{ t('chat.elapsedS', { s: elapsed }) }}</span>
       </div>
     </div>
-    <div v-if="sessionTokens" class="session-usage dim">
-      {{ t('chat.sessionTokens', { n: fmtTok(sessionTokens) }) }}
-    </div>
+    <p v-if="sttError" class="err-hint pad" role="alert">{{ sttError }}</p>
     <div class="input-row">
       <textarea
-        v-model="input" rows="2" :placeholder="t('chat.placeholder')"
+        v-model="input" rows="3" :placeholder="t('chat.placeholder')" :aria-label="t('chat.placeholder')"
         @keydown.enter.exact.prevent="send"
       />
-      <button v-if="SR" class="mic" :class="{ live: listening }"
-              :title="listening ? t('chat.sttStop') : t('chat.sttStart')"
-              @click="toggleDictation"><Mic class="icon" :size="14" /></button>
-      <button class="primary" :disabled="busy || !input.trim()" @click="send">{{ t('chat.send') }}</button>
+      <div class="send-col">
+        <button class="primary" :disabled="busy || !input.trim()" @click="send">{{ t('chat.send') }}</button>
+        <button v-if="SR" class="mic" :class="{ live: listening }" :aria-pressed="listening"
+                :title="listening ? t('chat.sttStop') : t('chat.sttStart')"
+                :aria-label="listening ? t('chat.sttStop') : t('chat.sttStart')"
+                @click="toggleDictation"><Mic class="icon" :size="16" aria-hidden="true" /></button>
+      </div>
     </div>
+    <button class="whole" @click="showGenerate = true">
+      <Sparkles class="icon" :size="15" aria-hidden="true" /> {{ t('genSong.button') }}</button>
+    <GenerateSongDialog v-if="showGenerate" @close="showGenerate = false" />
   </div>
 </template>
 
 <style scoped>
 .chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .messages { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-.hint { font-size: 12px; }
 .hint-block { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .example {
-  text-align: left; font-size: 12px; padding: 6px 10px; border-radius: 8px;
+  text-align: left; font-size: var(--font-sm); padding: 8px 12px; border-radius: 8px;
   background: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-dim);
 }
 .example:hover { border-color: var(--accent); color: var(--text); }
 .msg.user { align-self: flex-end; max-width: 90%; }
 .msg.assistant { align-self: flex-start; max-width: 95%; }
-.bubble { padding: 8px 10px; border-radius: 8px; font-size: 13px; white-space: pre-wrap; }
-.msg.user .bubble { background: var(--accent); color: #fff; }
+.bubble { padding: 8px 10px; border-radius: 8px; font-size: var(--font-sm); white-space: pre-line; }
+.msg.user .bubble { background: var(--accent-fill); color: #fff; }
 .msg.assistant .bubble { background: var(--bg-elevated); }
-.ops { margin: 4px 0 0; padding-left: 18px; font-size: 11px; color: var(--text-dim); }
-.ops .op-type { color: var(--accent); font-family: monospace; }
-.ops .failed { color: var(--err); }
-.err-text { color: var(--err); }
+.ops { margin: 4px 0 0; padding-left: 18px; font-size: var(--font-xs); color: var(--text-dim); }
+.ops.failed { color: var(--err); }
 .err-bubble { border: 1px solid var(--err); }
-.err-hint { font-size: 11px; color: var(--warn); margin-top: 3px; }
-.gpt-bar { padding: 6px 10px; flex: none; }
-.usage { font-size: 10px; margin-top: 2px; }
-.session-usage { font-size: 10px; padding: 2px 10px; text-align: right; flex: none; }
+.err-hint { font-size: var(--font-xs); color: var(--warn); margin-top: 3px; }
+.usage { font-size: var(--font-xs); margin-top: 2px; }
 .input-row { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--border); flex: none; }
 textarea { flex: 1; resize: none; }
-.llm-bar { display: flex; gap: 6px; align-items: center; padding: 6px 8px 0; flex: none; }
-.llm-sel { font-size: 11px; padding: 2px 4px; max-width: 96px; }
-.llm-sel.model { max-width: 170px; flex: 1; }
-.tiny { font-size: 10px; }
+.top { padding: 8px 8px 0; display: flex; flex-direction: column; gap: 6px; flex: none; }
+.send-col { display: flex; flex-direction: column; gap: 6px; }
+.pad { margin: 0; padding: 4px 10px; }
+.whole { margin: 0 8px 8px; flex: none; }
 .mic { padding: 4px 9px; }
-.mic.live { background: var(--err); border-color: var(--err); color: #fff; animation: mic-pulse 1.2s ease-in-out infinite; }
+.mic.live { background: var(--err-fill); border-color: var(--err); color: #fff; animation: mic-pulse 1.2s ease-in-out infinite; }
 @keyframes mic-pulse { 50% { opacity: 0.6; } }
 
 /* animated "thinking" indicator */
 .thinking {
   align-self: flex-start; display: flex; align-items: center; gap: 8px;
   background: var(--bg-elevated); border-radius: 8px; padding: 7px 12px;
-  font-size: 13px; max-width: 95%;
+  font-size: var(--font-sm); max-width: 95%;
 }
 .think-text {
   background: linear-gradient(90deg, var(--text-dim) 0%, var(--text) 50%, var(--text-dim) 100%);
@@ -339,7 +298,7 @@ textarea { flex: 1; resize: none; }
   -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: think-shimmer 2s linear infinite;
 }
-.think-time { font-size: 11px; }
+.think-time { font-size: var(--font-xs); }
 @keyframes think-shimmer { to { background-position: -200% 0; } }
 .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 15px; }
 .eq i {

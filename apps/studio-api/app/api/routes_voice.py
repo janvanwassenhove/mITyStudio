@@ -376,7 +376,7 @@ async def import_voice(file: UploadFile) -> dict:
     from ..services import bundles
     tmp_dir = get_config().analysis_cache_dir / "imports"
     tmp_dir.mkdir(parents=True, exist_ok=True)
-    tmp = tmp_dir / (file.filename or "voice.zip")
+    tmp = tmp_dir / (Path(file.filename or "").name or "voice.zip")
     tmp.write_bytes(await file.read())
     try:
         return bundles.import_voice_bundle(tmp)

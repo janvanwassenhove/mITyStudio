@@ -51,6 +51,16 @@ yourself, add `"claude_code_personal": true` to `local_settings.json`.
 
 Reading a photo of a score still needs an API key.
 
+## Which AI is answering?
+
+The badge above the chat and on the start screen names the AI that will answer
+and what it costs you: your subscription, a paid API key, or nothing (this
+computer). Every answer repeats it. A subscription never falls back to an API
+key: if it cannot answer, the chat says so and nothing is charged.
+
+This is separate from connecting the Claude or ChatGPT *app* to the studio, see
+[mcp.md](mcp.md): there you chat in that app, and it changes your song here.
+
 ## Key storage & environment variables
 
 Key lookup order (per provider): **stored key → environment variables**.
@@ -75,6 +85,8 @@ Key lookup order (per provider): **stored key → environment variables**.
 
 - `GET /api/settings/llm` — settings + provider list + key status
 - `PUT /api/settings/llm` — save settings; `api_key` field is write-only
+- `GET /api/settings/ai-status` — which AI answers, how it is paid, what is missing
+- `GET /api/settings/effect-params` — every effect with its settings and ranges
 - `POST /api/settings/llm/test` — live connection test for the active provider
 
 ## Guarantees (tested)

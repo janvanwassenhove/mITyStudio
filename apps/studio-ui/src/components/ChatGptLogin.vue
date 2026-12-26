@@ -4,7 +4,6 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api/client'
 
-defineProps<{ compact?: boolean }>()
 const emit = defineEmits<{ change: [] }>()
 const { t } = useI18n()
 
@@ -33,7 +32,7 @@ async function refresh() {
     try { welcome.value = !localStorage.getItem('mity-gpt-welcome') } catch { /* skip */ }
     emit('change')
   } else {
-    message.value = '✗ ' + state.value.error
+    message.value = state.value.error
   }
 }
 
@@ -47,7 +46,7 @@ async function signIn(newAccount: boolean) {
   try {
     state.value = await api.post<LoginState>('/settings/chatgpt/login', { new_account: newAccount })
     poll()
-  } catch (e) { message.value = '✗ ' + String(e) }
+  } catch (e) { message.value = String(e) }
 }
 
 async function signOut() {
@@ -55,7 +54,7 @@ async function signOut() {
     state.value = await api.post<LoginState>('/settings/chatgpt/logout')
     message.value = state.value.revoked === false ? t('settings.gptUnconfirmed') : ''
     emit('change')
-  } catch (e) { message.value = '✗ ' + String(e) }
+  } catch (e) { message.value = String(e) }
 }
 
 onMounted(async () => {
@@ -69,19 +68,19 @@ onUnmounted(() => window.clearInterval(timer))
   <div v-if="state" class="gpt">
     <div class="line">
       <template v-if="state.signed_in">
-        <span class="on">● {{ t('settings.gptUsing') }}</span>
-        <span v-if="!compact" class="dim">{{ state.email }}</span>
+        <span class="on">{{ t('settings.gptUsing') }}</span>
+        <span class="dim">{{ state.email }}</span>
         <a :href="USAGE_URL" target="_blank" rel="noopener">{{ t('settings.gptManage') }}</a>
-        <button v-if="!compact" @click="signOut">{{ t('settings.gptSignOut') }}</button>
+        <button @click="signOut">{{ t('settings.gptSignOut') }}</button>
       </template>
       <template v-else>
         <button class="primary" @click="signIn(false)">{{ t('settings.gptContinue') }}</button>
-        <button v-if="!compact && state.known_email" @click="signIn(true)">{{ t('settings.gptOther') }}</button>
+        <button v-if="state.known_email" @click="signIn(true)">{{ t('settings.gptOther') }}</button>
       </template>
     </div>
     <span v-if="state.pending" class="dim" role="status">{{ t('settings.gptWaiting') }}</span>
     <span v-if="message" role="status">{{ message }}</span>
-    <span v-if="!compact && !state.signed_in" class="dim">{{ t('settings.gptPlanInfo') }}</span>
+    <span v-if="!state.signed_in" class="dim">{{ t('settings.gptPlanInfo') }}</span>
     <div v-if="welcome" class="welcome">
       <strong>{{ t('settings.gptPlanTitle') }}</strong>
       <span>{{ t('settings.gptPlanInfo') }}</span>
@@ -91,7 +90,7 @@ onUnmounted(() => window.clearInterval(timer))
 </template>
 
 <style scoped>
-.gpt { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.gpt { display: flex; flex-direction: column; gap: 6px; font-size: var(--font-xs); }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .on { color: var(--ok); }
 a { color: var(--accent); }

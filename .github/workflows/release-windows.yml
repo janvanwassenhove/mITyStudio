@@ -20,7 +20,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    permissions: { contents: read }
+    uses: ./.github/workflows/checks.yml
+
   build-windows:
+    needs: checks
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

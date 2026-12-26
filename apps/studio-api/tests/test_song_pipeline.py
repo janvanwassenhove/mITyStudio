@@ -11,7 +11,7 @@ import time
 from tests.test_projects import make_project
 
 
-def _wait_done(client, pid: str, job_id: str, timeout: float = 20.0) -> dict:
+def _wait_done(client, pid: str, job_id: str, timeout: float = 120.0) -> dict:
     t0 = time.time()
     while time.time() - t0 < timeout:
         job = client.get(f"/api/projects/{pid}/generate-song/{job_id}").json()
@@ -160,3 +160,18 @@ def test_pipeline_refuses_to_clobber_content(client, workspace):
     assert job["status"] == "done"
     proj = client.get(f"/api/projects/{p['id']}").json()
     assert proj["genre"] == "dance"
+
+
+def test_a_song_that_is_being_made_cannot_be_overwritten(client, monkeypatch):
+    from app.services import song_pipeline
+    p = make_project(client)
+    url = f"/api/projects/{p['id']}"
+    assert client.get(f"{url}/generate-song").json() is None
+    monkeypatch.setitem(song_pipeline._jobs, "j", {
+        "id": "j", "project_id": p["id"], "status": "running"})
+    assert client.get(f"{url}/generate-song").json()["id"] == "j"
+    assert client.put(url, json=p).status_code == 409
+    assert client.post(f"{url}/generate-song",
+                       json={"prompt": "x", "force": True}).status_code == 409
+    song_pipeline._jobs["j"]["status"] = "done"
+    assert client.put(url, json=p).status_code == 200

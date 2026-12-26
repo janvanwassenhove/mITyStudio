@@ -86,7 +86,8 @@ def _antigravity_file() -> Path | None:
 
 
 def _claude_code_exe() -> str | None:
-    return shutil.which("claude")
+    from .llm.subscription import claude_exe
+    return claude_exe()
 
 
 # --- file editing ---------------------------------------------------------

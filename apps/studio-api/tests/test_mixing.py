@@ -138,3 +138,38 @@ def test_pipeline_polishes_before_rendering():
     src = inspect.getsource(song_pipeline)
     assert "mixing.finalize_song(project)" in src
     assert src.index("mixing.finalize_song") < src.index('stage="rendering"')
+
+
+def test_every_effect_setting_is_one_the_renderer_reads():
+    import inspect
+    from app.models.effect_params import EFFECT_PARAMS
+    from app.services.render.effects import _PROCESSORS
+    assert set(EFFECT_PARAMS) == set(_PROCESSORS)
+    for fx, spec in EFFECT_PARAMS.items():
+        source = inspect.getsource(_PROCESSORS[fx])
+        for name in spec:
+            assert f'"{name}"' in source, f"{fx} never reads {name}"
+
+
+def test_effect_settings_from_an_ai_are_real_ones():
+    from app.models.effect_params import known_params
+    from app.models.operations import OP_REGISTRY, ChatOperation
+    from app.services.operation_applier import apply_operations
+    song = SongProject(title="t", tracks=[Track(name="Piano", track_type="keys")])
+
+    def add(params):
+        return apply_operations(song, [ChatOperation(
+            op_type="add_effect", params={"track": "Piano", "effect_type": "eq",
+                                          "params": params})])[0]
+    assert add({"low_shelf_db": -2, "mid_gain_db": 99}).applied
+    assert song.tracks[0].effects.effects[0].params == {
+        "low_gain_db": -2, "mid_gain_db": 24}
+    assert known_params("compressor", {"attack_ms": 25}) == ({"attack_seconds": 0.025}, [])
+    refused = add({"sparkle": 3})
+    assert not refused.applied and "low_gain_db" in refused.error
+    assert "low_gain_db -24..24" in OP_REGISTRY["add_effect"]["use"]
+
+
+def test_effect_params_route(client):
+    spec = client.get("/api/settings/effect-params").json()
+    assert spec["reverb"]["mix"] == [0.25, 0, 1]

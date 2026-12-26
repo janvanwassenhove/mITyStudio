@@ -121,6 +121,11 @@ def store_api_key(provider: str, key: str) -> None:
     _save_secrets(secrets)
 
 
+def needs_key(base_url: str) -> bool:
+    """A service we know never answers without an API key."""
+    return any(needle in base_url.lower() for needle, _ in _DOMAIN_ENV_KEYS)
+
+
 def _domain_env_var(base_url: str) -> str | None:
     url = base_url.lower()
     if not url:

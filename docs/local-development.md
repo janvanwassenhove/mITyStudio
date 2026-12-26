@@ -53,3 +53,20 @@ LLM API keys are stored per provider in `local_settings.json` at the
 workspace root (git-ignored), or come from environment variables
 (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `MITY_LLM_API_KEY`). Never commit
 keys. See docs/llm-providers.md.
+
+## Automatic checks
+
+`apps/studio-ui/e2e` drives the real interface on the real backend, in a
+temporary workspace (never your own songs) and without API keys:
+
+```powershell
+cd apps/studio-ui; $env:PYTHON = "..\studio-api\.venv\Scripts\python"; npm test
+```
+
+- `studio.spec.ts`: the journeys, from idea to song, saving, going offline, export
+- `a11y.spec.ts`: every screen in both themes against WCAG 2.2 AA; four languages in a small window
+- `i18n.spec.ts`: four complete languages, no missing texts
+
+GitHub runs these with the backend and desktop tests on every branch
+(`.github/workflows/checks.yml`). The release workflow runs them first: if one
+fails, nothing is published.

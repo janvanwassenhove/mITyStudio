@@ -122,41 +122,63 @@ def list_projects() -> list[dict]:
     return out
 
 
-def validate_project_data(data: dict) -> tuple[SongProject | None, list[str]]:
-    """Structural (pydantic) + referential (asset registry) validation."""
+def validate_project_data(data: dict, before: SongProject | None = None
+                          ) -> tuple[SongProject | None, list[str]]:
+    """Structural (pydantic) + referential (asset registry) validation.
+    See validate_references for `before`."""
     try:
         project = SongProject.model_validate(data)
     except ValidationError as e:
         return None, [f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}"
                       for err in e.errors()]
-    errors = validate_references(project)
+    errors = validate_references(project, before)
     return (project, errors)
 
 
-def validate_references(project: SongProject) -> list[str]:
-    """Check that referenced assets exist and are of the right type."""
-    errors: list[str] = []
+def _broken_references(project: SongProject) -> list[tuple[tuple[str, str], str]]:
+    """(what is broken, message) per track that points at something unusable."""
+    out: list[tuple[tuple[str, str], str]] = []
     for t in project.tracks:
         sf_id = t.instrument_config.soundfont_asset_id
         if sf_id:
             a = asset_repo.get_asset(sf_id)
+            msg = ""
             if a is None:
-                errors.append(f"track {t.name!r}: soundfont asset {sf_id} not found")
+                msg = f"soundfont asset {sf_id} not found"
             elif a.asset_type != "soundfont":
-                errors.append(f"track {t.name!r}: asset {sf_id} is {a.asset_type}, not a soundfont")
+                msg = f"asset {sf_id} is {a.asset_type}, not a soundfont"
             elif a.is_missing:
-                errors.append(f"track {t.name!r}: soundfont file {a.filename!r} is missing on disk")
+                msg = f"soundfont file {a.filename!r} is missing on disk"
+            if msg:
+                out.append((("soundfont", sf_id), f"track {t.name!r}: {msg}"))
         for c in t.clips:
             if c.clip_type == "sample" and c.source_asset_id:
                 a = asset_repo.get_asset(c.source_asset_id)
+                msg = ""
                 if a is None:
-                    errors.append(f"track {t.name!r}: sample asset {c.source_asset_id} not found")
+                    msg = f"sample asset {c.source_asset_id} not found"
                 elif a.asset_type not in ("sample", "voice_recording"):
-                    errors.append(f"track {t.name!r}: asset {a.filename!r} is {a.asset_type}, not audio")
+                    msg = f"asset {a.filename!r} is {a.asset_type}, not audio"
                 elif a.is_missing:
-                    errors.append(f"track {t.name!r}: sample file {a.filename!r} is missing on disk")
+                    msg = f"sample file {a.filename!r} is missing on disk"
+                if msg:
+                    out.append((("sample", c.source_asset_id),
+                                f"track {t.name!r}: {msg}"))
         if t.voice_profile_id:
             from . import voice_profiles
             if voice_profiles.get_profile(t.voice_profile_id) is None:
-                errors.append(f"track {t.name!r}: voice profile {t.voice_profile_id} not found")
-    return errors
+                out.append((("voice", t.voice_profile_id),
+                            f"track {t.name!r}: voice profile "
+                            f"{t.voice_profile_id} not found"))
+    return out
+
+
+def validate_references(project: SongProject,
+                        before: SongProject | None = None) -> list[str]:
+    """Check that referenced assets exist and are of the right type.
+
+    Pass the song as it was in `before` to hear only about references this
+    edit broke. A sound file that was moved or deleted must not make the whole
+    song read-only: rendering falls back to another sound."""
+    known = {key for key, _ in _broken_references(before)} if before else set()
+    return [msg for key, msg in _broken_references(project) if key not in known]

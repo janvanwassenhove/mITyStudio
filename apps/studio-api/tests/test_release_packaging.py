@@ -67,3 +67,48 @@ def test_start_page_is_never_served_from_cache(workspace, tmp_path, monkeypatch)
     main_js = Path(__file__).resolve().parents[3] / "apps/desktop/electron/main.js"
     text = main_js.read_text(encoding="utf-8")
     assert text.index("clearCache()") < text.index("await mainWin.loadURL(")
+
+
+def test_the_interface_server_stays_inside_its_folder(workspace, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    ui = tmp_path / "ui"
+    (ui / "assets").mkdir(parents=True)
+    (ui / "index.html").write_text("start", encoding="utf-8")
+    (ui / "favicon.svg").write_text("icon", encoding="utf-8")
+    secret = tmp_path / "local_settings.json"
+    secret.write_text("SECRET", encoding="utf-8")
+    monkeypatch.setenv("MITY_UI_DIST", str(ui))
+    client = TestClient(create_app())
+    assert client.get("/favicon.svg").text == "icon"
+    for path in ("/%2e%2e/local_settings.json", "/..%5clocal_settings.json",
+                 "/" + secret.as_posix(), "/%2f" + secret.as_posix()):
+        assert "SECRET" not in client.get(path).text, path
+    # a website that points its own domain at this computer
+    assert client.get("/", headers={"host": "evil.example"}).status_code == 400
+
+
+def test_every_source_file_can_reach_the_release():
+    """The release is built from git: a file hidden by .gitignore works here
+    and is missing there."""
+    import shutil
+    import subprocess
+    root = Path(__file__).resolve().parents[3]
+    if not shutil.which("git") or not (root / ".git").exists():
+        pytest.skip("not a git checkout")
+    hidden = subprocess.run(
+        ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--",
+         "apps/studio-api/app", "apps/studio-ui/src", "apps/desktop/src"],
+        cwd=root, capture_output=True, text=True, check=True).stdout.split()
+    assert [f for f in hidden if "__pycache__" not in f] == []
+
+
+def test_dev_install_has_everything_the_app_install_has():
+    import re
+    api = Path(__file__).resolve().parents[1]
+
+    def names(file):
+        return {re.split(r"[<>=\[]", line)[0].strip().lower()
+                for line in (api / file).read_text(encoding="utf-8").splitlines()
+                if line.strip() and not line.startswith("#")}
+    assert names("requirements-core.txt") <= names("requirements.txt")

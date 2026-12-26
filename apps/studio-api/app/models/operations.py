@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from .effect_params import describe
 from .song import EffectType
 
 OperationType = Literal[
@@ -127,7 +128,8 @@ OP_REGISTRY: dict[str, dict[str, str]] = {
         "params": f"track, effect_type ({_EFFECTS}), params",
         "use": "every effect must EARN its place — reverb/delay for space on "
                "vocals or leads, compressor to steady bass/vocals, eq to "
-               "unmask; never stack effects a listener would not notice"},
+               "unmask; never stack effects a listener would not notice. "
+               "Settings (no others exist) — " + describe()},
     "update_effect": {
         "params": "track, effect_id or effect_type, enabled?, params?",
         "use": "tweak or disable an effect already on the track"},

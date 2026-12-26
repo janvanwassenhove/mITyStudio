@@ -1,18 +1,29 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { catColor, catIcon } from '../lib/instrumentIcons'
-import { Bell, Drum, Guitar, Layers, Mic, Music, Music2, Piano, RefreshCw,
-         Sparkles, Tag, Upload, Waves, Wind, Zap } from 'lucide-vue-next'
+import { Music, RefreshCw, Tag, Upload } from 'lucide-vue-next'
 import { api } from '../api/client'
 import type { Asset } from '../api/types'
-import { CATEGORY_COLORS } from '../lib/trackColors'
+import TabBar from '../components/TabBar.vue'
+import { useAiStore } from '../stores/ai'
+import { useStudioStore } from '../stores/studio'
 
 // instrument icon + color per soundfont category tag (tags are lowercase
 // category names from the preset scan)
 
 const { t } = useI18n()
 const TABS = ['score', 'soundfont', 'sample', 'voice_recording'] as const
+const tabs = computed(() => TABS.map((id) => ({ id, label: t(`assets.tab.${id}`) })))
+const router = useRouter()
+const studio = useStudioStore()
+const ai = useAiStore()
+const PHOTO = ['.jpg', '.jpeg', '.png', '.pdf']
+const photoNote = computed(() => {
+  if (tab.value !== 'score' || !PHOTO.includes(selected.value?.extension ?? '') || !ai.photo) return ''
+  return ai.photo.ready ? t('start.photoVia', { name: ai.photo.name }) : t('start.photoNone')
+})
 
 const tab = ref<string>('sample')
 const assets = ref<Asset[]>([])
@@ -76,6 +87,7 @@ function select(a: Asset) {
   editLicense.value = a.license_notes
   analysis.value = null
   sfInfo.value = null
+  importMsg.value = importedId.value = ''
   if (tab.value === 'soundfont' && !a.is_missing) {
     void api.get<SfInfo>(`/assets/${a.id}/soundfont-presets`)
       .then((r) => { if (selected.value?.id === a.id) sfInfo.value = r })
@@ -157,16 +169,23 @@ async function uploadScore(e: Event) {
 
 const importing = ref(false)
 const importMsg = ref('')
+const importedId = ref('')
+async function openImported() {
+  await studio.openProject(importedId.value)
+  void router.push('/')
+}
 async function importScoreAsSong() {
   if (!selected.value) return
   importing.value = true
+  importedId.value = ''
   importMsg.value = t('assets.readingScore')
   try {
     const res = await api.post<{ project_id?: string; supported: boolean; warnings: string[] }>(
       `/scores/${selected.value.id}/import`,
       { create_project: true, title: selected.value.filename.replace(/\.[^.]+$/, '') })
+    importedId.value = res.project_id ?? ''
     importMsg.value = res.project_id
-      ? '✓ ' + t('assets.songCreated')
+      ? t('assets.songCreated')
       : res.warnings.join('; ')
   } catch (err) {
     importMsg.value = String(err)
@@ -204,19 +223,15 @@ function fmtSize(bytes: number): string {
   return bytes + ' B'
 }
 
-onMounted(load)
+onMounted(() => { void load(); void ai.refresh() })
 </script>
 
 <template>
   <div class="library">
     <div class="toolbar">
-      <div class="tabs">
-        <button v-for="tb in TABS" :key="tb" :class="{ active: tab === tb }" @click="switchTab(tb)">
-          {{ t(`assets.tab.${tb}`) }}
-        </button>
-      </div>
-      <input v-model="search" :placeholder="t('assets.searchPh')" style="width: 220px" />
-      <input v-model="tagFilter" :placeholder="t('assets.tagPh')" style="width: 140px" />
+      <TabBar :tabs="tabs" :model-value="tab" :label="t('nav.assets')" @update:model-value="switchTab" />
+      <input v-model="search" :placeholder="t('assets.searchPh')" :aria-label="t('assets.searchPh')" style="width: 220px" />
+      <input v-model="tagFilter" :placeholder="t('assets.tagPh')" :aria-label="t('assets.tagPh')" style="width: 140px" />
       <span class="spacer" />
       <button v-if="tab === 'sample'" :disabled="tagging" @click="autoTagAll">
         <template v-if="tagging">{{ t('assets.tagging') }} {{ tagProgress }}</template>
@@ -229,14 +244,14 @@ onMounted(load)
           <Upload class="icon" :size="12" /> {{ t('assets.uploadScore') }}
         </button>
       </template>
-      <span class="dim small">{{ scanMsg }}</span>
+      <span class="dim small" role="status">{{ scanMsg }}</span>
       <button :disabled="busy" @click="rescan"><RefreshCw class="icon" :size="12" /> {{ t('assets.rescan') }}</button>
     </div>
     <div class="content">
       <div class="list panel">
         <div v-if="tab === 'soundfont' && tagCounts.length" class="cat-chips">
           <button v-for="[tg, n] in tagCounts" :key="tg" class="cat-chip"
-                  :class="{ on: tagFilter === tg }"
+                  :aria-pressed="tagFilter === tg" :class="{ on: tagFilter === tg }"
                   :style="{ borderColor: catColor(tg) }"
                   @click="toggleTagChip(tg)">
             <component :is="catIcon(tg)" :size="11"
@@ -251,37 +266,37 @@ onMounted(load)
           <template v-else-if="tab === 'sample'">{{ t('assets.emptySamples') }}</template>
           <template v-else>{{ t('assets.emptyVoice') }}</template>
         </div>
-        <div
-          v-for="a in filtered" :key="a.id" class="item"
+        <button
+          v-for="a in filtered" :key="a.id" class="item" :aria-pressed="selected?.id === a.id"
           :class="{ active: selected?.id === a.id, missing: a.is_missing }"
           @click="select(a)"
         >
-          <div class="fname">
+          <span class="fname">
             <component :is="catIcon(a.tags[0] ?? '')" v-if="tab === 'soundfont'"
                        :size="14" class="cat-ic"
                        :style="{ color: catColor(a.tags[0] ?? '') }" />
             {{ a.filename }} <span v-if="a.is_missing" class="err-text">({{ t('assets.missing') }})</span>
-          </div>
-          <div class="dim small">
-            {{ fmtSize(a.file_size) }} · {{ a.analysis_status }}
+          </span>
+          <span class="dim small">
+            {{ fmtSize(a.file_size) }}
             <span v-for="tg in a.tags.slice(0, 4)" :key="tg" class="tag">{{ tg }}</span>
-          </div>
-        </div>
+          </span>
+        </button>
       </div>
       <div class="detail panel">
         <div v-if="!selected" class="dim" style="padding: 20px">{{ t('assets.selectAsset') }}</div>
         <div v-else class="detail-body">
           <h3>{{ selected.filename }}</h3>
-          <div class="dim small">{{ selected.relative_path }} · {{ fmtSize(selected.file_size) }}</div>
+          <div class="dim small">{{ fmtSize(selected.file_size) }}</div>
 
           <audio v-if="isAudio && !selected.is_missing" controls :src="`/api/assets/${selected.id}/file`" style="width: 100%" />
 
           <!-- score viewer: PDFs embedded, images inline -->
           <template v-if="tab === 'score' && !selected.is_missing">
-            <iframe v-if="selected.extension === '.pdf'" class="score-view"
+            <iframe v-if="selected.extension === '.pdf'" class="score-view" :title="selected.filename"
                     :src="`/api/assets/${selected.id}/file`" />
             <img v-else-if="['.jpg', '.jpeg', '.png'].includes(selected.extension)"
-                 class="score-view img" :src="`/api/assets/${selected.id}/file`" />
+                 class="score-view img" :alt="selected.filename" :src="`/api/assets/${selected.id}/file`" />
           </template>
 
           <!-- soundfont: what's inside + provenance from the file itself -->
@@ -308,29 +323,34 @@ onMounted(load)
             </table>
           </div>
 
-          <label class="field">{{ t('assets.tags') }}
-            <input v-model="editTags" />
-          </label>
-          <label class="field">{{ t('assets.description') }}
-            <textarea v-model="editDesc" rows="3" />
-          </label>
-          <label class="field">{{ t('assets.license') }}
-            <input v-model="editLicense" />
-          </label>
-          <div class="row-btns">
-            <button class="primary" @click="saveMetadata">{{ t('assets.saveMeta') }}</button>
-            <button v-if="tab === 'sample' || tab === 'voice_recording'" :disabled="busy" @click="analyse">{{ t('assets.analyse') }}</button>
-            <button v-if="tab === 'score' && !selected.is_missing" :disabled="importing"
-                    class="primary" @click="importScoreAsSong">
-              <template v-if="importing">{{ t('assets.reading') }}</template>
-              <template v-else><Music class="icon" :size="12" /> {{ t('assets.turnIntoSong') }}</template>
-            </button>
-          </div>
-          <div v-if="importMsg" class="dim small">{{ importMsg }}</div>
-          <div v-if="selected.generated_description" class="gen-desc">
-            <span class="dim small">{{ t('assets.autoDesc') }}</span> {{ selected.generated_description }}
-          </div>
-          <pre v-if="analysis" class="analysis">{{ JSON.stringify(analysis, null, 2) }}</pre>
+          <template v-if="tab === 'score' && !selected.is_missing">
+            <button :disabled="importing || (!!photoNote && !ai.photo?.ready)" class="primary" @click="importScoreAsSong">
+              <Music class="icon" :size="15" aria-hidden="true" /> {{ importing ? t('assets.reading') : t('assets.turnIntoSong') }}</button>
+            <p v-if="photoNote" class="note">{{ photoNote }}</p>
+          </template>
+          <p v-if="importMsg" class="note" role="status">{{ importMsg }}
+            <button v-if="importedId" class="link" @click="openImported">{{ t('assets.openInStudio') }}</button></p>
+          <p v-if="selected.generated_description" class="note">{{ selected.generated_description }}</p>
+          <details>
+            <summary>{{ t('assets.details') }}</summary>
+            <div class="meta">
+              <label class="field">{{ t('assets.tags') }}
+                <input v-model="editTags" />
+              </label>
+              <label class="field">{{ t('assets.description') }}
+                <textarea v-model="editDesc" rows="3" />
+              </label>
+              <label class="field">{{ t('assets.license') }}
+                <input v-model="editLicense" />
+              </label>
+              <div class="row-btns">
+                <button @click="saveMetadata">{{ t('common.save') }}</button>
+                <button v-if="tab === 'sample' || tab === 'voice_recording'" :disabled="busy" @click="analyse">{{ t('assets.analyse') }}</button>
+              </div>
+              <pre v-if="analysis" class="analysis">{{ JSON.stringify(analysis, null, 2) }}</pre>
+              <p class="note">{{ selected.relative_path }}</p>
+            </div>
+          </details>
         </div>
       </div>
     </div>
@@ -339,33 +359,29 @@ onMounted(load)
 
 <style scoped>
 .library { display: flex; flex-direction: column; height: 100%; padding: 8px; gap: 8px; }
-.toolbar { display: flex; align-items: center; gap: 8px; flex: none; }
-.tabs { display: flex; gap: 4px; }
-.tabs button.active { border-color: var(--accent); color: var(--accent); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
 .spacer { flex: 1; }
-.small { font-size: 11px; }
 .content { flex: 1; display: flex; gap: 8px; min-height: 0; }
 .list { flex: 1; overflow-y: auto; padding: 6px; }
 .count { padding: 4px 8px; }
-.empty-hint { padding: 24px 18px; font-size: 13px; line-height: 1.6; }
-.item { padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.empty-hint { padding: 24px 18px; font-size: var(--font-sm); line-height: 1.6; }
+.item { width: 100%; display: flex; flex-direction: column; gap: 2px; text-align: left; border-color: transparent; background: transparent; padding: 8px 10px; }
+.meta { display: flex; flex-direction: column; gap: 10px; }
 .item:hover { background: var(--bg-elevated); }
 .item.active { background: var(--bg-elevated); outline: 1px solid var(--accent); }
 .item.missing { opacity: 0.55; }
-.fname { font-size: 13px; }
-.tag { background: var(--bg-elevated); border-radius: 3px; padding: 0 5px; margin-left: 4px; font-size: 10px; }
+.fname { font-size: var(--font-sm); }
+.tag { background: var(--bg-elevated); border-radius: 3px; padding: 0 5px; margin-left: 4px; font-size: var(--font-xs); }
 .detail { width: 380px; flex: none; overflow-y: auto; }
 .detail-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 h3 { margin: 0; font-size: 15px; word-break: break-all; }
-.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-dim); }
 .row-btns { display: flex; gap: 8px; }
-.gen-desc { font-size: 12px; }
-.analysis { font-size: 11px; background: var(--bg); border-radius: 6px; padding: 8px; overflow-x: auto; }
+.analysis { font-size: var(--font-xs); background: var(--bg); border-radius: 6px; padding: 8px; overflow-x: auto; }
 .err-text { color: var(--err); }
 .cat-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px 2px; }
 .cat-chip {
   display: inline-flex; align-items: center; gap: 4px;
-  font-size: 11px; padding: 2px 8px; border-radius: 10px;
+  font-size: var(--font-xs); padding: 2px 8px; border-radius: 10px;
   background: transparent; border: 1px solid var(--border);
 }
 .cat-chip.on { background: var(--bg-elevated); font-weight: 600; }
@@ -373,14 +389,14 @@ h3 { margin: 0; font-size: 15px; word-break: break-all; }
 .sf-info { display: flex; flex-direction: column; gap: 8px; }
 .sf-cats { display: flex; flex-wrap: wrap; gap: 4px; }
 .sf-cat {
-  display: inline-flex; align-items: center; gap: 4px; font-size: 11px;
+  display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-xs);
   border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px;
 }
-.sf-meta { font-size: 12px; border-collapse: collapse; }
+.sf-meta { font-size: var(--font-xs); border-collapse: collapse; }
 .sf-meta td { padding: 2px 8px 2px 0; vertical-align: top; }
 .sf-meta td:first-child { color: var(--text-dim); white-space: nowrap; }
 .sf-comments { white-space: pre-line; max-height: 90px; overflow-y: auto; display: block; }
-.mini-btn { font-size: 10px; padding: 0 6px; margin-left: 6px; }
+.mini-btn { font-size: var(--font-xs); padding: 0 6px; margin-left: 6px; }
 .score-view { width: 100%; height: 420px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
 .score-view.img { height: auto; max-height: 480px; object-fit: contain; background: transparent; }
 </style>

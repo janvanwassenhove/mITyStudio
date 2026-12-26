@@ -11,6 +11,7 @@ import logging
 import re
 from typing import Callable
 
+from ..models.effect_params import EFFECT_PARAMS, known_params
 from ..models.operations import ChatOperation, OperationResult
 from ..models.song import (Clip, Effect, LyricsLine, Section, SongProject,
                            Track, INSTRUMENT_TRACK_TYPES)
@@ -733,8 +734,19 @@ def op_arrange_from_score(project: SongProject, p: dict) -> str:
             f"({len(project.tracks)} tracks)")
 
 
-_EFFECT_TYPES = {"gain", "pan", "eq", "compressor", "reverb", "delay",
-                 "distortion", "robot", "telephone", "chorus", "autotune"}
+_EFFECT_TYPES = set(EFFECT_PARAMS)
+
+
+def _effect_params(etype: str, params: dict) -> dict[str, float]:
+    """A setting the effect does not have would silently do nothing."""
+    try:
+        good, unknown = known_params(etype, params)
+    except (TypeError, ValueError):
+        raise OperationError("effect params must be numbers")
+    if unknown and not good:
+        raise OperationError(f"{etype} has no setting {', '.join(unknown)} "
+                             f"(it has: {', '.join(EFFECT_PARAMS[etype])})")
+    return good
 
 
 def op_add_effect(project: SongProject, p: dict) -> str:
@@ -745,8 +757,7 @@ def op_add_effect(project: SongProject, p: dict) -> str:
     params = p.get("params", {})
     if not isinstance(params, dict):
         raise OperationError("'params' must be an object")
-    effect = Effect(effect_type=etype, params={
-        k: float(v) for k, v in params.items()})
+    effect = Effect(effect_type=etype, params=_effect_params(etype, params))
     target = p.get("track", "")
     if str(target).lower() == "master":
         project.mix_settings.master_effects.effects.append(effect)
@@ -762,7 +773,7 @@ def op_update_effect(project: SongProject, p: dict) -> str:
     for e in t.effects.effects:
         if e.id == ref or e.effect_type == ref:
             if "params" in p:
-                e.params.update({k: float(v) for k, v in p["params"].items()})
+                e.params.update(_effect_params(e.effect_type, p["params"]))
             if "enabled" in p:
                 e.enabled = bool(p["enabled"])
             return f"updated {e.effect_type} effect on track {t.name!r}"

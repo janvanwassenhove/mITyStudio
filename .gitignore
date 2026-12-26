@@ -54,4 +54,9 @@ docs/website/
 *.blogpost.md
 
 # downloaded ML models (face detection/recognition ~37MB) — fetched on demand
-models/
+# (only the folder at the top: app/models holds source code)
+/models/
+
+# browser test output
+apps/studio-ui/test-results/
+apps/studio-ui/playwright-report/

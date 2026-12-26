@@ -1,0 +1,57 @@
+name: Checks
+
+# Runs on every push outside master and on pull requests, and is called by the
+# release workflow: a version that fails here is never published.
+
+on:
+  push:
+    branches-ignore: [master]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: apps/studio-api/requirements-core.txt }
+      # the core install: exactly what the desktop app gets on first run
+      - run: pip install -r apps/studio-api/requirements-core.txt pytest
+      - run: python -m pytest -q
+        working-directory: apps/studio-api
+
+  interface:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: apps/studio-api/requirements-core.txt }
+      - run: pip install -r apps/studio-api/requirements-core.txt
+      - run: npm ci
+        working-directory: apps/studio-ui
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1 }
+      - run: npm run build
+        working-directory: apps/studio-ui
+      # the real app in a real browser: journeys, texts, accessibility
+      - run: npm test
+        working-directory: apps/studio-ui
+
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm test
+        working-directory: apps/desktop

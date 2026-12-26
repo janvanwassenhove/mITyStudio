@@ -1,13 +1,21 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { nextTick, ref, watch } from 'vue'
 import { countdownValue } from '../composables/countdown'
 
 const { t } = useI18n()
+const el = ref<HTMLElement | null>(null)
+// a popover sits above an open dialog; a plain high z-index does not
+watch(() => countdownValue.value !== null, async (on) => {
+  if (!on) return
+  await nextTick()
+  el.value?.showPopover()
+})
 </script>
 
 <template>
   <Teleport to="body">
-    <div v-if="countdownValue !== null" class="cd-overlay">
+    <div v-if="countdownValue !== null" ref="el" popover="manual" class="cd-overlay" role="status">
       <div class="cd-ring">
         <div :key="countdownValue" class="cd-num">
           {{ countdownValue && countdownValue > 0 ? countdownValue : t('rec.go') }}
@@ -21,6 +29,7 @@ const { t } = useI18n()
 <style scoped>
 .cd-overlay {
   position: fixed; inset: 0; z-index: 120;
+  width: 100%; height: 100%; margin: 0; border: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
   background: rgba(8, 10, 14, 0.72); backdrop-filter: blur(3px);
 }

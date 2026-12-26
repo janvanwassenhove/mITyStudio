@@ -1,14 +1,32 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ChevronRight, Download, Dumbbell, Mic, PackageOpen, Play, ScanFace, Trash2, Wand2 } from 'lucide-vue-next'
+import { Download, Dumbbell, Ellipsis, Mic, PackageOpen, Play, ScanFace, Wand2 } from 'lucide-vue-next'
 import { api, getHealth } from '../api/client'
 import type { Asset, VoiceProfile } from '../api/types'
 import VoiceWizard from '../components/VoiceWizard.vue'
 import FaceIdPanel from '../components/FaceIdPanel.vue'
+import ContextMenu from '../components/ContextMenu.vue'
+import { confirmAction } from '../composables/confirm'
 import { runCountdown } from '../composables/countdown'
+import { useMenu } from '../composables/menu'
 
 const { t } = useI18n()
+const { menu, openMenu } = useMenu()
+const canSing = computed(() => !!svs.value?.banks.length)
+
+/** Without a voicebank a voice can still be heard speaking. */
+const listenMode = computed(() => (canSing.value ? 'sing' : 'speak'))
+
+function profileMenu(e: MouseEvent, p: VoiceProfile) {
+  openMenu(e, [
+    ...(canSing.value && cloneAvailable.value
+      ? [{ label: t('voices.testVoice'), action: () => void testVoice(p, 'speak') }] : []),
+    { label: t('voices.showRecordings'), action: () => toggleProfile(p.id) },
+    { label: t('voices.exportVoice'), action: () => exportVoice(p) },
+    { label: t('voices.deleteTip'), danger: true, action: () => void deleteProfile(p) },
+  ])
+}
 
 const recordings = ref<Asset[]>([])
 const profiles = ref<VoiceProfile[]>([])
@@ -266,6 +284,7 @@ onUnmounted(() => { if (recording.value) stopRecording() })
 
 // --- profile creation (consent-gated) ---
 const showProfileForm = ref(false)
+const showRecordings = ref(false)
 const profileName = ref('')
 const performerAlias = ref('')
 const selectedRecordings = ref<string[]>([])
@@ -275,6 +294,7 @@ const usageRestrictions = ref('')
 
 function startProfileFrom(r: Asset) {
   showProfileForm.value = true
+  showRecordings.value = true
   selectedRecordings.value = [r.id]
   profileName.value = r.filename.replace(/\.[^.]+$/, '') + ' voice'
   consentNotes.value = ''
@@ -338,16 +358,16 @@ function rvcBadge(p: VoiceProfile): { text: string; cls: string; canTrain?: bool
   const m = rvcModels.value[p.id]
   if (!m) return null
   if (m.stage === 'complete' || (m.ready && !m.training_active)) {
-    return { text: '🎓 ' + t('voices.modelReady'), cls: 'ok' }
+    return { text: t('voices.modelReady'), cls: 'ok' }
   }
-  if (m.stage === 'failed') return { text: '⚠ ' + t('voices.trainingFailed'), cls: 'err', canTrain: true }
+  if (m.stage === 'failed') return { text: t('voices.trainingFailed'), cls: 'err', canTrain: true }
   if (m.training_active || ['preprocess', 'extract', 'train', 'index', 'preparing'].includes(m.stage ?? '')) {
     const detail = m.stage === 'train' || m.current_epoch > 0
       ? t('voices.epoch', { n: m.current_epoch, total: m.total_epochs })
       : m.stage
-    return { text: `🏋 ${t('voices.training')} ${detail}${m.ready ? ' ' + t('voices.checkpointInUse') : ''}`, cls: 'busy' }
+    return { text: `${t('voices.training')} ${detail}${m.ready ? ' ' + t('voices.checkpointInUse') : ''}`, cls: 'busy' }
   }
-  return { text: '⏳ ' + t('voices.notTrained'), cls: 'dim', canTrain: true }
+  return { text: t('voices.notTrained'), cls: 'dim', canTrain: true }
 }
 
 const anyTraining = computed(() =>
@@ -367,7 +387,6 @@ async function startTraining(p: VoiceProfile) {
 }
 
 // --- training log, on demand (no console window anymore) --------------------
-const showLog = ref(false)
 const logLines = ref<string[]>([])
 let logTimer: ReturnType<typeof setInterval> | null = null
 
@@ -375,15 +394,11 @@ async function refreshLog() {
   const r = await api.get<{ lines: string[] }>('/voice/training-log?lines=120')
   logLines.value = r.lines
 }
-function toggleLog() {
-  showLog.value = !showLog.value
-  if (showLog.value) {
-    void refreshLog()
-    logTimer = setInterval(refreshLog, 5000)
-  } else if (logTimer) {
-    clearInterval(logTimer)
-    logTimer = null
-  }
+function toggleLog(e: Event) {
+  if (logTimer) { clearInterval(logTimer); logTimer = null }
+  if (!(e.target as HTMLDetailsElement).open) return
+  void refreshLog()
+  logTimer = setInterval(refreshLog, 5000)
 }
 onUnmounted(() => { if (logTimer) clearInterval(logTimer) })
 
@@ -445,7 +460,8 @@ async function testVoice(p: VoiceProfile, mode: 'speak' | 'sing' = 'speak') {
 }
 
 async function deleteProfile(p: VoiceProfile) {
-  if (!confirm(t('voices.deleteConfirm', { name: p.name }))) return
+  if (!await confirmAction({ title: t('voices.deleteTitle', { name: p.name }),
+                             body: t('voices.deleteBody'), action: t('common.delete') })) return
   try {
     await api.del(`/voice/profiles/${p.id}`)
     await load()
@@ -459,242 +475,170 @@ onMounted(load)
 
 <template>
   <div class="voices">
-    <div class="col panel">
-      <h3>{{ t('voices.recordings') }}</h3>
-      <div class="actions">
-        <input ref="fileInput" type="file" accept="audio/*" @change="uploadFile" />
-        <button v-if="!recording" @click="startRecording">● {{ t('voices.recordLive') }}</button>
+    <header>
+      <div><h1>{{ t('voices.profiles') }}</h1><p class="note">{{ t('voices.intro') }}</p></div>
+      <button class="primary big" @click="showWizard = true">
+        <Wand2 class="icon" :size="17" aria-hidden="true" /> {{ t('voices.newVoice') }}</button>
+    </header>
+    <p v-if="error" class="err-box" role="alert">{{ error }}</p>
+    <p v-if="trainMsg" class="note" role="status">{{ trainMsg }}</p>
+
+    <div v-if="!cloneAvailable" class="warn-box engine">
+      <strong>{{ t('voices.engineMissingTitle') }}</strong>
+      <span class="note">{{ t('voices.engineMissingBody') }}</span>
+      <button :disabled="engineInstalling" @click="installEngine">
+        <Download class="icon" :size="15" aria-hidden="true" />
+        {{ engineInstalling ? t('voices.engineInstalling') : t('voices.engineInstall') }}</button>
+      <pre v-if="engineInstalling && engineLog.length" class="log">{{ engineLog.join('\n') }}</pre>
+    </div>
+    <p v-if="engineMsg" class="note" role="status">{{ engineMsg }}</p>
+
+    <section v-for="p in profiles" :key="p.id" class="panel voice">
+      <div class="line">
+        <div class="who">
+          <h2>{{ p.name }}</h2>
+          <span v-if="rvcBadge(p)" class="badge" :class="rvcBadge(p)!.cls">{{ rvcBadge(p)!.text }}</span>
+        </div>
+        <button :disabled="testingId.startsWith(p.id) || (!canSing && !cloneAvailable)" @click="testVoice(p, listenMode)">
+          <Play class="icon" :size="15" aria-hidden="true" />
+          {{ testingId.startsWith(p.id) ? t('voices.synthesizing') : t('voices.listen') }}</button>
+        <button v-if="rvcBadge(p)?.canTrain" class="primary" :disabled="anyTraining"
+                :title="anyTraining ? t('voices.oneAtATime') : t('voices.trainTip')" @click="startTraining(p)">
+          <Dumbbell class="icon" :size="15" aria-hidden="true" /> {{ t('voices.startTraining') }}</button>
+        <button class="icon-btn" aria-haspopup="menu" :aria-label="t('ctx.more', { name: p.name })"
+                :title="t('ctx.more', { name: p.name })" @click="profileMenu($event, p)">
+          <Ellipsis :size="18" aria-hidden="true" /></button>
+      </div>
+      <p v-if="rvcBadge(p)?.canTrain" class="note">{{ t('voices.trainWhy') }}</p>
+      <div v-if="testResults[p.id]">
+        <audio controls autoplay :src="testResults[p.id].url" />
+        <p class="note">{{ testResults[p.id].rvc ? t('voices.rvcApplied') : t('voices.zeroShot') }}</p>
+      </div>
+      <p v-if="p.usage_restrictions" class="note">{{ t('voices.restrictions') }}: {{ p.usage_restrictions }}</p>
+      <div v-if="expandedProfiles.has(p.id)" class="recs">
+        <div v-for="r in profileRecordings(p)" :key="r.id">
+          <span class="small">{{ r.filename }}</span>
+          <audio v-if="!r.is_missing" controls preload="none" :aria-label="r.filename" :src="`/api/assets/${r.id}/file`" />
+          <span v-else class="err-text small">({{ t('assets.missing') }})</span>
+        </div>
+        <p v-if="!profileRecordings(p).length" class="note">{{ t('voices.noRecordings') }}</p>
+        <p v-if="missingCount(p)" class="note">{{ t('voices.recordingsUnavailable', { n: missingCount(p) }) }}</p>
+      </div>
+      <details>
+        <summary>{{ t('voices.face.title') }}</summary>
+        <FaceIdPanel :profile="p" :models-ready="!!faceStatus?.available" @changed="onProfileChanged" />
+      </details>
+    </section>
+    <p v-if="!profiles.length" class="panel empty note">{{ t('voices.empty') }}</p>
+
+    <h2 class="more">{{ t('voices.more') }}</h2>
+    <details class="panel" :open="showRecordings" @toggle="showRecordings = ($event.target as HTMLDetailsElement).open">
+      <summary>{{ t('voices.recordings') }} ({{ recordings.length }})</summary>
+      <p class="note">{{ t('voices.recordingsBlurb') }}</p>
+      <div class="line">
+        <input ref="fileInput" type="file" accept="audio/*" :aria-label="t('voices.uploadRecording')" @change="uploadFile" />
+        <button v-if="!recording" @click="startRecording"><Mic class="icon" :size="15" aria-hidden="true" /> {{ t('voices.recordLive') }}</button>
         <button v-else class="rec" @click="stopRecording">■ {{ t('common.stop') }} ({{ recordSeconds }}s)</button>
       </div>
-      <p class="dim small">
-        {{ t('voices.recordingsBlurb') }}
-      </p>
+      <form v-if="showProfileForm" class="profile-form" @submit.prevent="createProfile">
+        <strong>{{ t('voices.fromExisting') }}</strong>
+        <p class="note">{{ t('voices.selectSources', { n: selectedRecordings.length }) }}</p>
+        <label class="field">{{ t('voices.profileName') }} <input v-model="profileName" /></label>
+        <label class="field">{{ t('voices.performerAlias') }} <input v-model="performerAlias" /></label>
+        <label class="field">{{ t('voices.usageRestrictions') }} <input v-model="usageRestrictions" :placeholder="t('voices.restrictionsPh')" /></label>
+        <label class="consent"><input v-model="consentConfirmed" type="checkbox" /><span>{{ t('voices.consentCheck') }}</span></label>
+        <label class="field">{{ t('voices.consentNotes') }} <textarea v-model="consentNotes" rows="2" :placeholder="t('voices.consentNotesPh')" /></label>
+        <div class="line">
+          <button class="primary" type="submit" :disabled="!canCreateProfile">{{ t('voices.createProfile') }}</button>
+          <button type="button" @click="showProfileForm = false">{{ t('common.cancel') }}</button>
+        </div>
+      </form>
       <div v-for="r in recordings" :key="r.id" class="rec-item">
-        <div class="fname">{{ r.filename }} <span v-if="r.is_missing" class="err-text">({{ t('assets.missing') }})</span></div>
-        <audio v-if="!r.is_missing" controls :src="`/api/assets/${r.id}/file`" style="width: 100%; height: 32px" />
-        <div class="rec-actions">
-          <button v-if="!r.is_missing" class="small-btn"
-                  :title="t('voices.makeVoiceTip')"
-                  @click="startProfileFrom(r)"><Mic class="icon" :size="12" /> {{ t('voices.makeVoice') }}</button>
-          <label v-if="showProfileForm" class="small">
-            <input type="checkbox" :value="r.id" v-model="selectedRecordings" /> {{ t('voices.useForProfile') }}
-          </label>
+        <label v-if="showProfileForm" class="consent"><input v-model="selectedRecordings" type="checkbox" :value="r.id" /> {{ r.filename }}</label>
+        <span v-else>{{ r.filename }} <span v-if="r.is_missing" class="err-text">({{ t('assets.missing') }})</span></span>
+        <div v-if="!r.is_missing" class="line">
+          <audio controls preload="none" :aria-label="r.filename" :src="`/api/assets/${r.id}/file`" />
+          <button v-if="!showProfileForm" :title="t('voices.makeVoiceTip')" @click="startProfileFrom(r)">{{ t('voices.makeVoice') }}</button>
         </div>
       </div>
-      <div v-if="!recordings.length" class="dim small">{{ t('voices.noRecordings') }}</div>
-    </div>
+      <p v-if="!recordings.length" class="note">{{ t('voices.noRecordings') }}</p>
+    </details>
 
-    <div class="col panel">
-      <h3>{{ t('voices.profiles') }}</h3>
-      <p class="dim small">
-        {{ t('voices.profilesBlurb') }}
-      </p>
-      <div class="face-bar">
-        <button v-if="faceStatus && !faceStatus.models_installed"
-                class="small-btn" :disabled="faceInstalling"
+    <details v-if="svs" class="panel">
+      <summary>{{ t('voices.svsTitle') }} ({{ svs.banks.length }})</summary>
+      <p class="note">{{ t('voices.svsBlurb') }}</p>
+      <ol v-if="!canSing || !svs.vocoder_installed" class="note">
+        <li>{{ t('voices.svsStep1') }} <code>voices/svs/</code></li>
+        <li>{{ t('voices.svsStep2') }}
+          <button :disabled="vocoderBusy || svs.vocoder_installed" @click="installSvsVocoder">
+            {{ svs.vocoder_installed ? t('voices.svsVocoderOk') : vocoderBusy ? t('voices.importing') : t('voices.svsVocoderInstall') }}</button></li>
+      </ol>
+      <audio v-if="svsTestUrl" :src="svsTestUrl" controls autoplay />
+      <ul v-if="canSing" class="banks">
+        <li v-for="b in svs.banks" :key="b.dir">
+          <button class="icon-btn" :disabled="!!svsTestBusy" :aria-label="t('voices.listenTo', { name: b.name })"
+                  :title="t('voices.listenTo', { name: b.name })" @click="testBank(b.dir)"><Play :size="15" aria-hidden="true" /></button>
+          {{ b.name }} <span class="dim small">{{ svsTestBusy === b.dir ? t('voices.synthesizing') : b.languages?.join(', ') }}</span>
+        </li>
+      </ul>
+      <p v-if="canSing" class="note">{{ t('voices.svsPickHint') }}</p>
+      <p v-for="(reason, dir) in svs.problems" :key="dir" class="warn-box">{{ t('voices.svsProblem', { dir, reason }) }}</p>
+      <p v-if="svsMsg" class="note" role="status">{{ svsMsg }}</p>
+    </details>
+
+    <details class="panel">
+      <summary>{{ t('voices.face.title') }}</summary>
+      <p class="note">{{ t('voices.face.about') }}</p>
+      <p v-if="faceStatus && !faceStatus.runtime_available" class="warn-box">{{ t('checks.face.fix') }}</p>
+      <div class="line">
+        <button v-if="faceStatus && !faceStatus.models_installed" :disabled="faceInstalling"
                 :title="t('voices.face.installTip')" @click="installFaceModels">
-          <ScanFace class="icon" :size="12" />
-          {{ faceInstalling ? t('voices.face.installing') : t('voices.face.install') }}
-        </button>
-        <button v-if="faceStatus?.available && anyEnrolled" class="small-btn"
-                :disabled="identifying" @click="identifyMe">
-          <ScanFace class="icon" :size="12" />
-          {{ identifying ? t('voices.face.identifying') : t('voices.face.whoAmI') }}
-        </button>
-        <span v-if="identifyMsg" class="dim small">{{ identifyMsg }}</span>
+          <ScanFace class="icon" :size="15" aria-hidden="true" /> {{ faceInstalling ? t('voices.face.installing') : t('voices.face.install') }}</button>
+        <button v-if="faceStatus?.available && anyEnrolled" :disabled="identifying" @click="identifyMe">
+          <ScanFace class="icon" :size="15" aria-hidden="true" /> {{ identifying ? t('voices.face.identifying') : t('voices.face.whoAmI') }}</button>
+        <span v-if="identifyMsg" class="note" role="status">{{ identifyMsg }}</span>
       </div>
-      <div v-if="!cloneAvailable" class="engine-note">
-        <strong>{{ t('voices.engineMissingTitle') }}</strong>
-        <span class="dim small">{{ t('voices.engineMissingBody') }}</span>
-        <div class="engine-actions">
-          <button class="primary small-btn" :disabled="engineInstalling" @click="installEngine">
-            <Download class="icon" :size="12" />
-            {{ engineInstalling ? t('voices.engineInstalling') : t('voices.engineInstall') }}
-          </button>
-          <span v-if="engineMsg" class="dim small">{{ engineMsg }}</span>
-        </div>
-        <pre v-if="engineInstalling && engineLog.length" class="engine-log">{{ engineLog.join('\n') }}</pre>
-      </div>
-      <div class="create-row">
-        <button class="primary" @click="showWizard = true"
-                :title="t('voices.wizardTip')">
-          <Wand2 class="icon" :size="13" /> {{ t('voices.guidedSetup') }}</button>
-        <button v-if="!showProfileForm" @click="showProfileForm = true"
-                :title="t('voices.fromExistingTip')">
-          + {{ t('voices.fromExisting') }}</button>
-        <input ref="voiceImportInput" type="file" accept=".zip" style="display: none" @change="importVoice" />
-        <button :title="t('voices.importTip')" @click="voiceImportInput?.click()">
-          <PackageOpen class="icon" :size="12" /> {{ t('voices.importVoice') }}</button>
-      </div>
-      <div class="log-row">
-        <button class="small-btn" @click="toggleLog">
-          {{ showLog ? '▾' : '▸' }} {{ t('voices.trainingLog') }}</button>
-        <pre v-if="showLog" class="train-log">{{ logLines.join('\n') || t('voices.noLog') }}</pre>
-      </div>
+    </details>
 
-      <div v-if="svs" class="svs panel-sub">
-        <div class="svs-head">
-          <strong>{{ t('voices.svsTitle') }}</strong>
-          <span v-if="svs.banks.length" class="ok small">
-            ✓ {{ t('voices.svsActive', { name: svs.banks[0].name }) }}</span>
-          <span v-else class="dim small">{{ t('voices.svsNone') }}</span>
-        </div>
-        <p class="dim small">{{ t('voices.svsBlurb') }}</p>
-        <div v-if="!svs.banks.length" class="dim small">
-          <div>1. {{ t('voices.svsStep1') }} <code>voices/svs/</code></div>
-          <div>2. {{ t('voices.svsStep2') }}
-            <button class="small-btn" :disabled="vocoderBusy || svs.vocoder_installed"
-                    @click="installSvsVocoder">
-              {{ svs.vocoder_installed ? '✓ ' + t('voices.svsVocoderOk')
-                : vocoderBusy ? '⏳' : t('voices.svsVocoderInstall') }}</button>
-          </div>
-        </div>
-        <div v-if="svs.banks.length" class="bank-list">
-          <div v-for="b in svs.banks" :key="b.dir" class="bank-row">
-            <button class="small-btn" :disabled="svsTestBusy === b.dir"
-                    :title="t('voices.svsTestTip')" @click="testBank(b.dir)">
-              <template v-if="svsTestBusy === b.dir">⏳</template>
-              <template v-else><Play class="icon" :size="11" /></template>
-            </button>
-            <span class="dim small">🎵 {{ b.name }}
-              <span class="dimmer">— {{ t('voices.svsBankInfo', { ph: b.phonemes, w: b.words }) }}<span v-if="b.languages?.length"> · {{ b.languages.join(', ') }}</span></span>
-            </span>
-          </div>
-          <audio v-if="svsTestUrl" :src="svsTestUrl" controls autoplay class="bank-audio" />
-          <p class="dim small">{{ t('voices.svsPickHint') }}</p>
-        </div>
-        <div v-for="(reason, dir) in svs.problems" :key="dir" class="warn-text small">
-          ⚠ {{ t('voices.svsProblem', { dir, reason }) }}
-        </div>
-        <div v-if="svsMsg" class="dim small">{{ svsMsg }}</div>
-      </div>
-      <div v-if="showProfileForm" class="profile-form">
-        <label>{{ t('voices.profileName') }} <input v-model="profileName" /></label>
-        <label>{{ t('voices.performerAlias') }} <input v-model="performerAlias" /></label>
-        <div class="small dim">{{ t('voices.selectSources', { n: selectedRecordings.length }) }}</div>
-        <label>{{ t('voices.usageRestrictions') }} <input v-model="usageRestrictions" :placeholder="t('voices.restrictionsPh')" /></label>
-        <label class="consent">
-          <input type="checkbox" v-model="consentConfirmed" />
-          <span>{{ t('voices.consentCheck') }}</span>
-        </label>
-        <label>{{ t('voices.consentNotes') }} <textarea v-model="consentNotes" rows="2" :placeholder="t('voices.consentNotesPh')" /></label>
-        <div class="row-btns">
-          <button class="primary" :disabled="!canCreateProfile" @click="createProfile">{{ t('voices.createProfile') }}</button>
-          <button @click="showProfileForm = false">{{ t('common.cancel') }}</button>
-        </div>
-      </div>
-
-      <div v-for="p in profiles" :key="p.id" class="profile-item">
-        <div class="profile-head">
-          <button class="expander" :title="t('voices.showRecordings')" @click="toggleProfile(p.id)">
-            <component :is="expandedProfiles.has(p.id) ? ChevronDown : ChevronRight" :size="14" />
-          </button>
-          <div class="fname">{{ p.name }} <span class="dim small">({{ p.status }})</span></div>
-          <div class="profile-actions">
-            <button class="small-btn" :disabled="testingId === p.id + 'speak' || !cloneAvailable"
-                    :title="cloneAvailable ? t('voices.testTip') : t('voices.engineMissingTitle')"
-                    @click="testVoice(p, 'speak')">
-              <template v-if="testingId === p.id + 'speak'">⏳ {{ t('voices.synthesizing') }}</template>
-              <template v-else><Play class="icon" :size="11" /> {{ t('voices.testVoice') }}</template>
-            </button>
-            <button v-if="svs?.banks?.length" class="small-btn"
-                    :disabled="testingId === p.id + 'sing'"
-                    :title="t('voices.singTestTip')"
-                    @click="testVoice(p, 'sing')">
-              <template v-if="testingId === p.id + 'sing'">⏳ {{ t('voices.synthesizing') }}</template>
-              <template v-else>🎵 {{ t('voices.singTest') }}</template>
-            </button>
-            <button class="small-btn" :title="t('voices.exportTip')"
-                    @click="exportVoice(p)"><Download class="icon" :size="12" /></button>
-            <button class="del-btn" :title="t('voices.deleteTip')"
-                    @click="deleteProfile(p)"><Trash2 class="icon" :size="12" /></button>
-          </div>
-        </div>
-        <div v-if="testResults[p.id]" class="test-result">
-          <audio controls autoplay :src="testResults[p.id].url" style="width: 100%; height: 32px" />
-          <span class="dim small">{{ testResults[p.id].rvc ? '✓ ' + t('voices.rvcApplied') : t('voices.zeroShot') }}</span>
-        </div>
-        <div v-if="rvcBadge(p)" class="badge-row">
-          <span class="rvc-badge" :class="rvcBadge(p)!.cls">{{ rvcBadge(p)!.text }}</span>
-          <button v-if="rvcBadge(p)!.canTrain" class="small-btn train-btn"
-                  :disabled="anyTraining"
-                  :title="anyTraining ? t('voices.oneAtATime') : t('voices.trainTip')"
-                  @click="startTraining(p)"><Dumbbell class="icon" :size="12" /> {{ t('voices.startTraining') }}</button>
-        </div>
-        <div v-if="trainMsg" class="dim small">{{ trainMsg }}</div>
-        <div class="dim small">
-          {{ t('voices.sourceCount', { n: p.source_recording_ids.length }) }}
-          <span v-if="p.performer_alias"> · {{ p.performer_alias }}</span>
-        </div>
-        <div v-if="p.usage_restrictions" class="dim small">{{ t('voices.restrictions') }}: {{ p.usage_restrictions }}</div>
-        <FaceIdPanel :profile="p" :models-ready="!!faceStatus?.available"
-                     @changed="onProfileChanged" />
-        <div v-if="expandedProfiles.has(p.id)" class="profile-recordings">
-          <div v-for="r in profileRecordings(p)" :key="r.id" class="pr-item">
-            <div class="fname small">{{ r.filename }}</div>
-            <audio v-if="!r.is_missing" controls :src="`/api/assets/${r.id}/file`" style="width: 100%; height: 30px" />
-            <span v-else class="err-text small">({{ t('assets.missing') }})</span>
-          </div>
-          <div v-if="!profileRecordings(p).length" class="dim small">{{ t('voices.noRecordings') }}</div>
-          <div v-if="missingCount(p)" class="dim small">{{ t('voices.recordingsUnavailable', { n: missingCount(p) }) }}</div>
-        </div>
-      </div>
-      <div v-if="!profiles.length && !showProfileForm" class="dim small">{{ t('voices.noProfiles') }}</div>
+    <details class="panel" @toggle="toggleLog">
+      <summary>{{ t('voices.trainingLog') }}</summary>
+      <pre class="log">{{ logLines.join('\n') || t('voices.noLog') }}</pre>
+    </details>
+    <div>
+      <input ref="voiceImportInput" type="file" accept=".zip" hidden @change="importVoice" />
+      <button :title="t('voices.importTip')" @click="voiceImportInput?.click()">
+        <PackageOpen class="icon" :size="15" aria-hidden="true" /> {{ t('voices.importVoice') }}</button>
     </div>
-    <div v-if="error" class="err-box">{{ error }}</div>
+    <ContextMenu v-if="menu" v-bind="menu" @close="menu = null" />
     <VoiceWizard v-if="showWizard" @close="wizardClosed" />
   </div>
 </template>
 
 <style scoped>
-.voices { display: flex; gap: 8px; padding: 8px; height: 100%; position: relative; }
-.col { flex: 1; padding: 14px; overflow-y: auto; }
-h3 { margin: 0 0 8px; }
-.actions { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
-.small { font-size: 11px; }
-.rec-item { padding: 8px 0; border-bottom: 1px solid var(--border); }
-.rec-actions { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
-.small-btn { font-size: 11px; padding: 2px 8px; }
-.fname { font-size: 13px; margin-bottom: 4px; }
-.rec { background: var(--err); border-color: var(--err); color: #fff; }
-.profile-form { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 8px 0; }
-.profile-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-dim); }
-.consent { flex-direction: row !important; align-items: flex-start; gap: 8px !important; color: var(--warn) !important; }
-.profile-item { padding: 8px 0; border-bottom: 1px solid var(--border); }
-.profile-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-.profile-head .fname { flex: 1; }
-.profile-actions { display: flex; gap: 6px; }
-.expander { padding: 2px; background: none; border: none; color: var(--text-dim); display: flex; align-items: center; cursor: pointer; }
-.expander:hover { color: var(--text); }
-.profile-recordings { margin: 8px 0 2px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
-.pr-item { display: flex; flex-direction: column; gap: 3px; }
-.engine-note { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
-.engine-note strong { color: var(--warn); font-size: 12px; }
-.engine-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.panel-sub { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
-.svs-head { display: flex; gap: 8px; align-items: center; }
-.svs-head strong { font-size: 12px; }
-.svs code { background: var(--bg); padding: 0 4px; border-radius: 3px; }
-.warn-text { color: var(--warn); }
-.bank-list { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow-y: auto; margin-top: 4px; }
-.bank-row { display: flex; gap: 6px; align-items: center; }
-.bank-row .small-btn { padding: 1px 6px; flex: none; }
-.bank-row .dimmer { color: var(--text-dim); opacity: 0.7; }
-.bank-audio { width: 100%; height: 30px; margin-top: 4px; }
-.engine-log { font-size: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; max-height: 160px; overflow: auto; white-space: pre-wrap; margin: 2px 0 0; }
-.create-row { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
-.log-row { margin-bottom: 8px; }
-.train-log { font-size: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; max-height: 180px; overflow: auto; white-space: pre-wrap; margin: 6px 0 0; }
-.badge-row { display: flex; gap: 8px; align-items: center; margin: 3px 0; }
-.train-btn { border-color: var(--accent); }
-.rvc-badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; display: inline-block; }
-.rvc-badge.ok { color: var(--ok); border: 1px solid var(--ok); }
-.rvc-badge.busy { color: var(--warn); border: 1px solid var(--warn); }
-.rvc-badge.err { color: var(--err); border: 1px solid var(--err); }
-.rvc-badge.dim { color: var(--text-dim); border: 1px solid var(--border); }
-.test-result { margin: 6px 0; }
-.del-btn { padding: 1px 7px; font-size: 12px; border-color: var(--err); }
-.row-btns { display: flex; gap: 8px; }
-.err-box { position: absolute; bottom: 12px; left: 12px; right: 12px; border: 1px solid var(--err); color: var(--err); border-radius: 6px; padding: 8px; font-size: 12px; background: var(--bg-panel); }
-.err-text { color: var(--err); }
+.voices { max-width: 860px; margin: 0 auto; padding: 28px 24px 48px; display: flex; flex-direction: column; gap: 14px; }
+header { display: flex; gap: 20px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+header > div { flex: 1; min-width: 260px; }
+h1 { margin: 0 0 6px; font-size: var(--font-xl); }
+h2 { margin: 0; font-size: var(--font-lg); }
+.big { font-weight: 600; padding: 11px 20px; }
+.more { margin-top: 14px; }
+.voice { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.empty { padding: 26px; text-align: center; }
+.line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.who { flex: 1; min-width: 200px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+audio { height: 34px; flex: 1; min-width: 240px; width: 100%; }
+.badge { font-size: var(--font-xs); padding: 2px 10px; border-radius: 12px; border: 1px solid currentColor; }
+.badge.ok { color: var(--ok); } .badge.busy { color: var(--warn); } .badge.err, .err-text { color: var(--err); } .badge.dim { color: var(--text-dim); }
+details.panel { padding: 8px 18px; }
+details.panel[open] { padding-bottom: 16px; }
+details.panel > summary { font-size: var(--font-md); color: var(--text); }
+details.panel > *:not(summary) { margin: 8px 0; }
+.engine { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.recs, .profile-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--bg); border-radius: var(--radius-md); }
+.rec-item { padding: 8px 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+.consent { display: flex; gap: 8px; align-items: flex-start; font-size: var(--font-sm); }
+.banks { list-style: none; padding: 0; max-height: 280px; overflow-y: auto; }
+.banks li { display: flex; gap: 8px; align-items: center; }
+.log { font-size: var(--font-xs); background: var(--bg); border-radius: var(--radius-md); padding: 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; width: 100%; }
+.rec { background: var(--err-fill); border-color: var(--err); color: #fff; }
 </style>

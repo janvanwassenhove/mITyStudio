@@ -1,6 +1,8 @@
 """Phase 3: SongProject create/load/save/validate."""
 from __future__ import annotations
 
+from app.models.song import Track
+
 
 def make_project(client, **overrides) -> dict:
     body = {"title": "Test Song", "bpm": 120, "key": "C major",
@@ -78,6 +80,58 @@ def test_track_referencing_unknown_asset_rejected(client):
     r = client.put(f"/api/projects/{p['id']}", json=p)
     assert r.status_code == 422
     assert "not found" in str(r.json()["detail"])
+
+
+def _with_lost_soundfont(client):
+    """A song whose SoundFont was deleted after it was chosen."""
+    from app.services import project_repo
+    p = make_project(client)
+    song = project_repo.load_project(p["id"])
+    song.tracks.append(Track(name="Piano", track_type="keys"))
+    song.tracks[0].instrument_config.soundfont_asset_id = "gone"
+    project_repo.save_project(song)
+    return client.get(f"/api/projects/{p['id']}").json()
+
+
+def test_a_lost_soundfont_does_not_make_the_song_read_only(client):
+    p = _with_lost_soundfont(client)
+    p["tracks"][0]["volume"] = 0.5
+    assert client.put(f"/api/projects/{p['id']}", json=p).status_code == 200
+    # a second, newly chosen unknown font is still refused
+    p["tracks"][0]["instrument_config"]["soundfont_asset_id"] = "nope"
+    assert client.put(f"/api/projects/{p['id']}", json=p).status_code == 422
+
+
+def test_chat_can_edit_a_song_with_a_lost_soundfont(client):
+    p = _with_lost_soundfont(client)
+    r = client.post(f"/api/projects/{p['id']}/chat",
+                    json={"message": "set tempo to 135 bpm"}).json()
+    assert r["project"]["bpm"] == 135
+    assert all(o["applied"] for o in r["operations"])
+
+
+def test_a_refused_edit_is_not_reported_as_done(client):
+    from app.models.operations import ChatOperation
+    from app.services import operation_session, project_repo
+    p = _with_lost_soundfont(client)
+    song = project_repo.load_project(p["id"])
+    import app.services.operation_applier as applier
+    real = applier.apply_operations
+
+    def breaks_a_reference(project, ops):
+        results = real(project, ops)
+        project.tracks[0].instrument_config.soundfont_asset_id = "nope"
+        return results
+
+    applier.apply_operations = breaks_a_reference
+    try:
+        saved, results = operation_session.apply_and_save(
+            song, [ChatOperation(op_type="change_tempo",
+                                 params={"bpm": 90})], [])
+    finally:
+        applier.apply_operations = real
+    assert saved.bpm != 90
+    assert results and not any(r.applied for r in results)
 
 
 def test_unknown_project_404(client):

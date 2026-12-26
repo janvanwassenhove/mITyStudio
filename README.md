@@ -67,7 +67,7 @@ git clone https://github.com/janvanwassenhove/mITyStudio.git
 cd mITyStudio
 .\run-backend.ps1     # FastAPI on http://127.0.0.1:8000  (API docs at /docs)
 .\run-frontend.ps1    # Vue studio on http://localhost:5173
-.\run-tests.ps1       # pytest + vue-tsc
+.\run-tests.ps1       # pytest + vue-tsc + browser tests (Chrome)
 ```
 Requirements: Python 3.12, Node 20+. Recommended on PATH: **FluidSynth**
 (instrument rendering) and **ffmpeg** (MP3 export, wide audio decoding).

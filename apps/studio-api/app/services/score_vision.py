@@ -110,6 +110,16 @@ Rules:
 - If the image is NOT readable music, return {"error": "reason"}."""
 
 
+def vision_service() -> str | None:
+    """Name of the service a photo would be sent to first, if any."""
+    backends = _vision_backends()
+    if not backends:
+        return None
+    url = backends[0][1] or ""
+    return ("Google Gemini" if "googleapis" in url
+            else "OpenRouter" if "openrouter" in url else "OpenAI")
+
+
 def _vision_backends() -> list[tuple[str, str | None, list[str]]]:
     """(api_key, base_url, models) options in preference order — any
     OpenAI-compatible vision endpoint the user has a key for."""

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { Clip, NoteEvent, Track } from '../api/types'
 import { useStudioStore } from '../stores/studio'
 import { usePlaybackStore } from '../stores/playback'
+import { useGridCursor } from '../composables/gridCursor'
 import { DRUM_SVG } from '../lib/drumIcons'
 
 const props = defineProps<{ track: Track; clip: Clip }>()
@@ -73,6 +74,14 @@ function tapStep(midi: number, step: number) {
     playHit(added.midi, added.vel, ctx.currentTime)
   }
 }
+
+const keys = useGridCursor({
+  rows: () => LANES.length,
+  cols: () => stepCount.value,
+  press: (r, c) => tapStep(LANES[r].midi, c),
+  describe: (r, c) => t(hitAt(LANES[r].midi, c) ? 'clipEditor.stepOn' : 'clipEditor.stepOff',
+    { name: LANES[r].label, n: c + 1 }),
+})
 
 // --- pattern presets (steps are 16th indices within one bar) ---
 const PATTERNS: Record<string, Partial<Record<number, number[]>>> = {
@@ -264,7 +273,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="seq">
     <div class="seq-bar">
-      <select class="pattern-pick" :value="patternName"
+      <select class="pattern-pick" :aria-label="t('seq.choosePattern')" :value="patternName"
               @change="applyPattern(($event.target as HTMLSelectElement).value)">
         <option value="" disabled>{{ t('seq.choosePattern') }}</option>
         <option v-for="(_, name) in PATTERNS" :key="name" :value="name">{{ name }}</option>
@@ -286,13 +295,15 @@ onBeforeUnmount(() => {
       </button>
       <button class="tb add" :title="t('seq.addTip')" @click="addAsClip">＋ {{ t('seq.addAsClip') }}</button>
     </div>
-    <div class="seq-grid">
-      <div v-for="lane in LANES" :key="lane.midi" class="seq-row">
+    <div class="seq-grid" tabindex="0" role="application" :aria-label="t('clipEditor.drumKeys')"
+         @keydown="keys.onKeydown" @focus="keys.onFocus" @blur="keys.onBlur">
+      <span class="sr-only" role="status">{{ keys.spoken.value }}</span>
+      <div v-for="(lane, row) in LANES" :key="lane.midi" class="seq-row">
         <div class="seq-icon" :style="{ color: lane.color }"
              v-html="DRUM_SVG[lane.label] ?? DRUM_SVG['Toms']" />
         <div class="seq-cells">
           <div v-for="s in stepCount" :key="s" class="seq-cell"
-               :class="{ beat: (s - 1) % 4 === 0, playhead: currentStep === s - 1 }"
+               :class="{ beat: (s - 1) % 4 === 0, playhead: currentStep === s - 1, cursor: keys.isCursor(row, s - 1) }"
                :style="{ background: hitAt(lane.midi, s - 1)
                  ? lane.color : lane.color + '22' }"
                @pointerdown.prevent="tapStep(lane.midi, s - 1)">
@@ -317,16 +328,17 @@ onBeforeUnmount(() => {
 .seq-cell.beat { margin-left: 5px; }
 .seq-cell:hover { filter: brightness(1.5); }
 .seq-cell.playhead { outline: 2px solid #fff; outline-offset: -1px; }
+.seq-cell.cursor { outline: 3px solid var(--accent); outline-offset: 1px; }
 .vel-dot { position: absolute; inset: 25%; border-radius: 50%; background: #fff; }
 .seq-bar { display: flex; align-items: center; gap: 8px; padding: 4px 0 8px; flex: none; flex-wrap: wrap; }
 .spacer { flex: 1; }
-.pattern-pick { font-size: 12px; background: rgba(0,0,0,0.5); }
-.power { font-size: 13px; font-weight: 600; padding: 4px 14px; border-radius: 16px; color: var(--text); border-color: #3ecf6e; }
+.pattern-pick { font-size: var(--font-xs); background: rgba(0,0,0,0.5); }
+.power { font-size: var(--font-sm); font-weight: 600; padding: 4px 14px; border-radius: 16px; color: var(--text); border-color: #3ecf6e; }
 .power.on { color: #3ecf6e; box-shadow: 0 0 12px rgba(62,207,110,0.4); }
 .tools { display: flex; gap: 2px; background: rgba(0,0,0,0.45); border-radius: 6px; padding: 2px; }
-.tools button { border: none; background: transparent; color: var(--text-dim); font-size: 11px; padding: 2px 10px; }
+.tools button { border: none; background: transparent; color: var(--text-dim); font-size: var(--font-xs); padding: 2px 10px; }
 .tools button.on { background: var(--bg-elevated); color: var(--text); border-radius: 4px; }
-.tb { font-size: 11px; padding: 2px 10px; }
+.tb { font-size: var(--font-xs); padding: 2px 10px; }
 .tb.add { border-color: var(--accent); color: var(--accent); }
-.seq-msg { font-size: 11px; padding-top: 4px; }
+.seq-msg { font-size: var(--font-xs); padding-top: 4px; }
 </style>

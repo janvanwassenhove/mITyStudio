@@ -146,8 +146,8 @@ function seekToLine(start: number | null) {
 <template>
   <div class="lyrics-root">
     <div class="mode-bar">
-      <button :class="{ active: mode === 'full' }" @click="mode = 'full'">{{ t('lyrics.fullSong') }}</button>
-      <button :class="{ active: mode === 'karaoke' }" @click="mode = 'karaoke'">{{ t('lyrics.karaoke') }}</button>
+      <button :aria-pressed="mode === 'full'" :class="{ active: mode === 'full' }" @click="mode = 'full'">{{ t('lyrics.fullSong') }}</button>
+      <button :aria-pressed="mode === 'karaoke'" :class="{ active: mode === 'karaoke' }" @click="mode = 'karaoke'">{{ t('lyrics.karaoke') }}</button>
       <button v-if="hasLyrics && unsungSections > 0" class="sing-btn"
               :disabled="singing" @click="singLyrics">
         <template v-if="singing">{{ t('lyrics.writingMelody') }}</template>
@@ -190,7 +190,7 @@ function seekToLine(start: number | null) {
         <template v-if="editMode">
           <input
             v-for="l in sec.lines" :key="l.id" class="sheet-edit"
-            :value="l.text" :disabled="savingLine === l.id"
+            :value="l.text" :disabled="savingLine === l.id" :aria-label="sec.name"
             @keyup.enter="($event.target as HTMLInputElement).blur()"
             @blur="saveLine(l.id, $event)"
           />
@@ -199,7 +199,8 @@ function seekToLine(start: number | null) {
           <div
             v-for="l in sec.lines" :key="l.id" class="sheet-line"
             :class="{ active: l.id === activeLineId, clickable: l.start != null }"
-            @click="seekToLine(l.start)"
+            :role="l.start != null ? 'button' : undefined" :tabindex="l.start != null ? 0 : undefined"
+            @click="seekToLine(l.start)" @keydown.enter="seekToLine(l.start)"
           >{{ l.text }}</div>
         </template>
       </div>
@@ -229,24 +230,24 @@ function seekToLine(start: number | null) {
 <style scoped>
 .lyrics-root { display: flex; flex-direction: column; height: 100%; }
 .mode-bar { display: flex; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--border); flex: none; align-items: center; }
-.mode-bar button { padding: 3px 10px; font-size: 12px; border: none; background: transparent; color: var(--text-dim); }
+.mode-bar button { min-height: 28px; padding: 3px 10px; font-size: var(--font-xs); border: none; background: transparent; color: var(--text-dim); }
 .mode-bar button.active { color: var(--text); background: var(--bg-elevated); border-radius: 4px; }
-.sing-btn { background: var(--accent) !important; color: #fff !important; border-radius: 5px !important; margin-left: 10px; padding: 3px 12px !important; }
+.sing-btn { background: var(--accent-fill) !important; color: #fff !important; border-radius: 5px !important; margin-left: 10px; padding: 3px 12px !important; }
 .sing-msg { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mode-bar-btn { display: inline-flex; align-items: center; gap: 4px; }
 .mode-bar-btn.active { color: var(--accent) !important; }
-.render-chip { font-size: 11px; color: var(--warn); border: 1px solid var(--warn); border-radius: 10px; padding: 1px 8px; }
+.render-chip { font-size: var(--font-xs); color: var(--warn); border: 1px solid var(--warn); border-radius: 10px; padding: 1px 8px; }
 .history { margin: 6px 10px 0; max-height: 160px; overflow-y: auto; }
 .hist-row { display: flex; gap: 10px; align-items: center; padding: 4px 10px; border-bottom: 1px solid var(--border); }
 .hist-preview { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tiny-btn { font-size: 11px; padding: 1px 8px; }
-.sheet-edit { display: block; width: 100%; margin: 2px 0; font-size: 13px; padding: 3px 6px; }
-.small { font-size: 11px; }
-.center-msg { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 13px; padding: 20px; text-align: center; }
+.tiny-btn { font-size: var(--font-xs); padding: 1px 8px; }
+.sheet-edit { display: block; width: 100%; margin: 2px 0; font-size: var(--font-sm); padding: 3px 6px; }
+.small { font-size: var(--font-xs); }
+.center-msg { display: flex; align-items: center; justify-content: center; height: 100%; font-size: var(--font-sm); padding: 20px; text-align: center; }
 .sheet { flex: 1; overflow-y: auto; padding: 12px 20px; columns: 2; column-gap: 40px; }
 .sheet-section { break-inside: avoid; margin-bottom: 14px; }
-.sec-name { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent-2); margin-bottom: 4px; }
-.sheet-line { font-size: 13px; line-height: 1.6; color: var(--text-dim); border-radius: 4px; padding: 0 6px; }
+.sec-name { font-size: var(--font-xs); text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent-2); margin-bottom: 4px; }
+.sheet-line { font-size: var(--font-sm); line-height: 1.6; color: var(--text-dim); border-radius: 4px; padding: 0 6px; }
 .sheet-line.clickable { cursor: pointer; }
 .sheet-line.clickable:hover { background: var(--bg-elevated); }
 .sheet-line.active { color: var(--accent); font-weight: 700; background: var(--bg-elevated); }
@@ -255,5 +256,5 @@ function seekToLine(start: number | null) {
 .word { color: var(--text-dim); transition: color 0.1s; }
 .word.past { color: var(--text); }
 .word.active { color: var(--accent); }
-.next { font-size: 14px; text-align: center; }
+.next { font-size: var(--font-md); text-align: center; }
 </style>

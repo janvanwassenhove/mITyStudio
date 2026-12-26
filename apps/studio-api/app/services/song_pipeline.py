@@ -35,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ..config import get_config
 from ..models.operations import ChatOperation
 from ..models.song import SongProject
-from . import (arrangement_metrics, genres, operation_applier,
+from . import (ai_status, arrangement_metrics, genres, operation_applier,
                operation_planner, project_repo)
 from .llm.settings import load_settings
 
@@ -45,6 +45,14 @@ MAX_CRITIC_ROUNDS = 3          # hard cap (R3); the loop also stops on no gain
 QUALITY_TARGET = 0.9           # stop improving once the score clears this
 MIN_GAIN = 0.01                # a round must lift the score by at least this
 MAX_COMPOSERS = 3              # parallel LLM composer calls
+
+class AiUnavailable(Exception):
+    """The AI the user picked did not answer the very first question."""
+
+    def __init__(self, message: str, kind: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+
 
 _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
@@ -148,6 +156,10 @@ def _producer_spec(project: SongProject, prompt: str, language: str,
     reply, ops, _warn, usage = operation_planner.plan(project, ask,
                                                       language=language)
     _count_usage(job, usage)
+    if usage and usage.get("error_kind"):
+        # Stop before anything is written. Going on would fill the song with
+        # stock patterns and still call it AI-made.
+        raise AiUnavailable(reply, usage["error_kind"])
     for op in ops:
         if op.op_type != "create_song":
             continue
@@ -370,6 +382,9 @@ def _critic_round(project: SongProject, metrics: dict, sc: dict,
 
 def _count_usage(job: dict, usage: dict | None) -> None:
     if usage:
+        if usage.get("error_kind"):
+            job["llm_failed"] = job.get("llm_failed", 0) + 1
+            job["error_kind"] = usage["error_kind"]
         job["llm_calls"] = job.get("llm_calls", 0) + 1
         job["tokens_out"] = job.get("tokens_out", 0) \
             + int(usage.get("output_tokens") or 0)
@@ -480,6 +495,8 @@ def _run(job: dict, project_id: str, prompt: str, language: str) -> None:
         _set(job, stage="done", progress=1.0, status="done",
              summary=f"quality {sc['score']:.2f} · "
                      + arrangement_metrics.summary_line(metrics))
+    except AiUnavailable as e:
+        _set(job, status="error", error=str(e), error_kind=e.kind)
     except Exception as e:  # noqa: BLE001 — job must report, not vanish
         log.exception("song pipeline failed")
         _set(job, status="error", error=str(e))
@@ -496,6 +513,7 @@ def _ledger_append(project: SongProject, prompt: str, job: dict,
                 "project_id": project.id, "prompt": prompt,
                 "genre": project.genre, "bpm": project.bpm,
                 "llm_calls": job.get("llm_calls", 0),
+                "llm_failed": job.get("llm_failed", 0),
                 "tokens_out": job.get("tokens_out", 0),
                 "seconds": round(seconds, 1),
                 "score_before": job.get("score_before"),
@@ -514,14 +532,25 @@ def start(project_id: str, prompt: str, language: str = "en",
     if not force and any(t.clips for t in project.tracks):
         raise ValueError(
             "project already has content — pass force=true to regenerate")
+    if running_job(project_id):
+        raise ValueError("this song is already being made")
     job = {"id": uuid.uuid4().hex[:12], "project_id": project_id,
            "status": "running", "stage": "starting", "progress": 0.0,
-           "log": [], "llm_calls": 0, "tokens_out": 0}
+           "log": [], "llm_calls": 0, "llm_failed": 0, "tokens_out": 0,
+           "via": ai_status.chat_route()}
     with _jobs_lock:
         _jobs[job["id"]] = job
     threading.Thread(target=_run, args=(job, project_id, prompt, language),
                      daemon=True).start()
     return job
+
+
+def running_job(project_id: str) -> dict | None:
+    """The job that is making this song now, if any."""
+    with _jobs_lock:
+        return next((dict(j) for j in _jobs.values()
+                     if j["project_id"] == project_id
+                     and j["status"] == "running"), None)
 
 
 def get_job(job_id: str) -> dict | None:

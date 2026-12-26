@@ -3,7 +3,8 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ..services import ai_connect
+from ..models.effect_params import EFFECT_PARAMS
+from ..services import ai_connect, ai_status
 from ..services.llm import settings as llm_settings
 from ..services.llm.provider import get_provider
 from ..services.llm import chatgpt_login
@@ -17,6 +18,17 @@ def get_ai_apps() -> list[dict]:
     """The user's own AI apps on this computer and whether they are connected
     to this studio over MCP (docs/mcp.md)."""
     return ai_connect.status()
+
+
+@router.get("/ai-status")
+def get_ai_status() -> dict:
+    """Who answers the built-in chat and how it is paid for."""
+    return {"chat": ai_status.chat_route(), "photo": ai_status.photo_route()}
+
+
+@router.get("/ai-checks")
+def get_ai_checks() -> list[dict]:
+    return ai_status.checks()
 
 
 class AiAppUpdate(BaseModel):
@@ -100,8 +112,8 @@ def test_llm() -> dict:
 
 
 _FALLBACK_MODELS = {
-    "anthropic": ["claude-fable-5", "claude-sonnet-5", "claude-opus-4-8",
-                  "claude-haiku-4-5-20251001"],
+    "anthropic": ["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5",
+                  "claude-fable-5-2", "claude-sonnet-5"],
     "openai": ["gpt-5.2", "gpt-5.2-mini", "gpt-4.1", "gpt-4o", "gpt-4o-mini"],
     "custom": [],
 }
@@ -154,3 +166,9 @@ def list_models(provider: str, base_url: str = "") -> dict:
     except Exception as e:
         fallback["error"] = str(e)[:200]
         return fallback
+
+
+@router.get("/effect-params")
+def effect_params() -> dict:
+    """Per effect the settings it has, each [default, lowest, highest]."""
+    return EFFECT_PARAMS

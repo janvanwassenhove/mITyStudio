@@ -16,6 +16,9 @@ def home(workspace, tmp_path, monkeypatch):
     h.mkdir()
     monkeypatch.setattr(Path, "home", lambda: h)
     monkeypatch.delenv("CODEX_HOME", raising=False)
+    # never look at (or change) the real Claude settings of whoever runs this
+    monkeypatch.setenv("APPDATA", str(h / "Roaming"))
+    monkeypatch.setenv("LOCALAPPDATA", str(h / "Local"))
     monkeypatch.setattr(ai_connect.shutil, "which", lambda _n: None)
     return h
 
