@@ -18,6 +18,7 @@ All models come from the pinned files in models.json. Nothing is uploaded.
 """
 from __future__ import annotations
 
+import ctypes
 import gc
 import json
 import os
@@ -67,7 +68,29 @@ def stamp(what: str) -> None:
     used = torch.cuda.memory_reserved() / 1e9
     left = torch.cuda.mem_get_info()[0] / 1e9
     print(f"[{time.time() - STARTED:6.1f}s] {what} ({used:.1f} GB in use, "
-          f"{left:.1f} GB free)", file=sys.stderr, flush=True)
+          f"{left:.1f} GB free; {spare() / 1e9:.1f} GB memory to spare)",
+          file=sys.stderr, flush=True)
+
+
+def spare() -> float:
+    """Memory that can still be given away. Windows also reserves ordinary
+    memory for everything on the graphics card and stops handing it out when
+    RAM and page file together are promised, however much RAM looks free."""
+    free_ram = psutil.virtual_memory().available
+    if sys.platform != "win32":
+        return free_ram
+
+    class Status(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+            (n, ctypes.c_ulonglong) for n in (
+                "ram", "free_ram", "all", "free", "space", "free_space",
+                "more")]
+    s = Status(size=ctypes.sizeof(Status))
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)):
+        return free_ram
+    # what a render still puts on the card on top of what is there now
+    to_come = max(7.5e9 - torch.cuda.memory_reserved(), 0)
+    return min(free_ram, s.free - to_come)
 
 
 def load_pt(path: Path):
@@ -115,7 +138,7 @@ class Shelf:
     @torch.no_grad()
     def back(self, name: str, model) -> None:
         if SERVE and (name in self.models
-                      or psutil.virtual_memory().available > SPARE_RAM + 3e9):
+                      or spare() > SPARE_RAM + 3e9):
             for m in model if isinstance(model, tuple) else (model,):
                 m.to("cpu")
                 leave_card(m)
@@ -124,7 +147,7 @@ class Shelf:
 
     def tidy(self) -> None:
         """Between renders: the user's other programs come first."""
-        if psutil.virtual_memory().available < SPARE_RAM:
+        if spare() < SPARE_RAM:
             self.models.clear()
         free()
 
@@ -665,12 +688,16 @@ def one(path: str) -> bool:
             finish_versions()
         say("finished", peak_gb=round(torch.cuda.max_memory_allocated() / 1e9, 2))
         return True
-    except torch.cuda.OutOfMemoryError:
-        traceback.print_exc()
-        say("error", code="gpu_memory", message="the graphics card ran out of "
-            "memory; close other programs that use it and try again")
     except Exception as e:  # noqa: BLE001 - reported to the backend
         traceback.print_exc()
+        stamp("failed")
+        # some of these come from the driver, as an ordinary RuntimeError
+        if isinstance(e, (torch.cuda.OutOfMemoryError, MemoryError)) \
+                or "out of memory" in str(e):
+            say("error", code="gpu_memory", message="the graphics card ran "
+                "out of memory; close other programs that use it and try "
+                "again")
+            return False
         say("error", code="failed", message=f"{type(e).__name__}: {e}")
     return False
 

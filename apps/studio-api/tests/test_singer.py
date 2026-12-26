@@ -414,3 +414,45 @@ def test_stress_follows_speech(lang, line, want):
     got = line_stresses(line, lang)
     assert len(got) == len(line_syllables(line))
     assert "".join("1" if x else "0" for x in got) == want
+
+
+def test_a_waiting_singer_that_runs_out_of_memory_starts_again(
+        workspace, tmp_path, monkeypatch):
+    """The second song in the same process fails; the user does not notice."""
+    import sys
+
+    (tmp_path / "worker").mkdir()
+    (tmp_path / "worker" / "sing.py").write_text('''
+import json, sys
+from pathlib import Path
+print("started", file=sys.stderr, flush=True)
+for n, line in enumerate(sys.stdin):
+    if n:
+        print(json.dumps({"event": "error", "code": "gpu_memory",
+                          "message": "full"}), flush=True)
+        break
+    for j in json.loads(Path(line.strip()).read_text())["jobs"]:
+        if j["lyrics"] == ["too much"]:
+            print(json.dumps({"event": "error", "code": "gpu_memory",
+                              "message": "full"}), flush=True)
+            sys.exit(1)
+        Path(j["out"]).write_text("sung")
+    print(json.dumps({"event": "finished"}), flush=True)
+''', encoding="utf-8")
+    monkeypatch.setattr(engine, "HERE", tmp_path)
+    monkeypatch.setattr(engine, "python_exe", lambda: Path(sys.executable))
+    monkeypatch.setattr(engine, "keep_loaded", True)
+
+    def job(name, words="la"):
+        return {"out": str(tmp_path / name), "raw": str(tmp_path / f"r{name}"),
+                "lyrics": [words]}
+    try:
+        engine.run_worker([job("a.wav")])
+        engine.run_worker([job("b.wav")])
+        assert (tmp_path / "b.wav").exists()
+        # a fresh one that also fails says why, without the internal mark
+        engine.close_worker()
+        with pytest.raises(engine.SingerError, match="^full$"):
+            engine.run_worker([job("c.wav", "too much")])
+    finally:
+        engine.close_worker()

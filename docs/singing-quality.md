@@ -69,7 +69,9 @@ RTX 3050 Laptop, 8 GB:
 |---|---|
 | Unseen Dutch, German and English lines, four phrases | no wrong words according to Whisper |
 | Distance to the melody | 12 to 45 cents |
-| Loading, per render | about 90 seconds |
+| Singing two lines, first time | about 3 minutes |
+| The same with the models loaded | 2 to 3 minutes |
+| Other autotune, no new singing | 40 to 70 seconds |
 | Singing, per take of about 12 seconds | about 20 seconds |
 
 Whisper and a pitch meter do not hear everything. An earlier change scored
@@ -81,6 +83,11 @@ ear, blind, on the same line, before replacing anything.
 - **Leave memory free on the card** (2.3 GB). When it is full Windows moves
   data to ordinary memory without saying so and everything takes several times
   as long.
+- **Count promised memory, not only free RAM.** Windows also reserves ordinary
+  memory for what is on the card. When RAM and page file together are promised,
+  the card reports "out of memory" with gigabytes free. Models only wait in
+  memory when there is enough of both; a waiting worker that still runs out is
+  replaced once by a fresh one.
 - **Never let the worker's libraries see the pipe on standard input.** On
   Windows, looking at it waits for the pending read: forever. The worker listens
   on a copy.

@@ -12,6 +12,7 @@ import logging
 import subprocess
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,6 +43,9 @@ MOODS = {"sing": "", "soft": "soft breathy intimate delivery",
 
 _one_at_a_time = threading.Lock()
 _progress: dict = {"active": False, "stage": "", "value": 0.0}
+
+
+MEMORY = "[memory] "      # marks an error that a fresh worker may not have
 
 
 class SingerError(RuntimeError):
@@ -213,8 +217,15 @@ def _cache_dir() -> Path:
 def _start_worker(spec: Path) -> subprocess.Popen:
     args = ["--serve"] if keep_loaded else [str(spec)]
     log_file = _cache_dir() / "worker.log"
-    if log_file.exists():             # why the last one ended may be in there
-        log_file.replace(log_file.with_name("worker.previous.log"))
+    # why the last one ended may be in there; a worker that was just stopped
+    # can hold on to it for a moment
+    for _ in range(50):
+        try:
+            if log_file.exists():
+                log_file.replace(log_file.with_name("worker.previous.log"))
+            break
+        except PermissionError:
+            time.sleep(0.2)
     with log_file.open("w", encoding="utf-8") as err:
         return subprocess.Popen(
             [str(python_exe()), "-W", "ignore",
@@ -275,7 +286,8 @@ def _converse(proc: subprocess.Popen, spec: Path, heard: list[str]
             elif ev["event"] == "finished":
                 return True, ""
             elif ev["event"] == "error":
-                return False, ev["message"]
+                return False, (MEMORY if ev.get("code") == "gpu_memory"
+                               else "") + ev["message"]
         return False, ""
     finally:
         watchdog.cancel()
@@ -317,10 +329,15 @@ def run_worker(jobs: list[dict], takes: int = 2, rounds: int = 2) -> list[str]:
                     break
                 done, error = _converse(_running, spec, heard)
                 # one that was waiting may have given up just now: once more
-                if done or error or not waiting or _stop.is_set():
+                # with an empty memory
+                full = error.startswith(MEMORY)
+                error = error.removeprefix(MEMORY)
+                if done or (error and not full) or not waiting \
+                        or _stop.is_set():
                     break
-                log.warning("the waiting singer was gone (exit code %s)",
-                            _running.wait())
+                close_worker()
+                log.warning("the waiting singer stopped (%s); starting again",
+                            error or "no reason given")
         finally:
             if not (done and keep_loaded):
                 close_worker()
