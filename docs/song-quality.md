@@ -55,6 +55,9 @@ add a network layer without improving a single note. Reconsider later only as a
 *product* feature ("drive mITyStudio from Claude Desktop") — a distribution
 decision, not a quality one.
 
+> **Update 2026-12-26:** that product feature now exists, see
+> [mcp.md](mcp.md). The in-app pipeline still calls the model directly.
+
 **Multi-agent: yes, but as a fixed pipeline — not a swarm.** Control flow stays
 deterministic Python; the LLM is called only where musical judgment is needed.
 The real structural win is **output-token budget**: today one call must plan

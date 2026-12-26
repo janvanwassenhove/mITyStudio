@@ -132,6 +132,7 @@ listening protocol live in
 | [docs/song-model.md](docs/song-model.md) | SongProject + PlaybackManifest |
 | [docs/rendering.md](docs/rendering.md) | MIDI/stem/effects pipeline |
 | [docs/singing-quality.md](docs/singing-quality.md) | vocal quality roadmap + validation |
+| [docs/mcp.md](docs/mcp.md) | Use your Claude, ChatGPT or Google AI subscription instead of an API key |
 | [docs/llm-providers.md](docs/llm-providers.md) | Claude/GPT/custom providers, key storage |
 | [docs/voice-model.md](docs/voice-model.md) | voice safety, consent, engine contract |
 | [docs/export.md](docs/export.md) | mix + package export |

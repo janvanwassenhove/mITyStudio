@@ -119,14 +119,25 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
+// an AI app connected over MCP can change the open song at any time
+let externalTimer = 0
+let projectListTimer = 0
+
 onMounted(async () => {
+  externalTimer = window.setInterval(() => void studio.syncExternal(), 2500)
+  projectListTimer = window.setInterval(
+    () => void studio.refreshProjects().catch(() => {}), 10000)
   await studio.refreshProjects()
   window.addEventListener('keydown', onKeydown)
   // deep link: /?project=<id> opens a project directly (docs, screenshots)
   const wanted = new URLSearchParams(window.location.search).get('project')
   if (wanted) void studio.openProject(wanted)
 })
-onUnmounted(() => window.removeEventListener('keydown', onKeydown))
+onUnmounted(() => {
+  window.clearInterval(externalTimer)
+  window.clearInterval(projectListTimer)
+  window.removeEventListener('keydown', onKeydown)
+})
 
 const SHORTCUTS = computed(() => [
   ['Space', t('shortcuts.playPause')],

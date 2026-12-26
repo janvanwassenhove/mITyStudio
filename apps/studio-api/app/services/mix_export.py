@@ -201,7 +201,10 @@ def _register_export_asset(rel_path: str, project: SongProject) -> None:
         generated_description=f"final mix of {project.title!r}"))
 
 
-def export_mix(project: SongProject, formats: list[str]) -> ExportJob:
+def export_mix(project: SongProject, formats: list[str],
+               save_project: bool = True) -> ExportJob:
+    """`save_project=False` leaves saving to the caller, for callers that must
+    not write this copy back over edits made while rendering."""
     cfg = get_config()
     job = ExportJob(project_id=project.id, requested_formats=formats,
                     status="running", started_at=now_iso())
@@ -250,7 +253,8 @@ def export_mix(project: SongProject, formats: list[str]) -> ExportJob:
         if not job.output_files:
             job.errors.append("no output files were produced")
         project.render_status = "exported"
-        project_repo.save_project(project)
+        if save_project:
+            project_repo.save_project(project)
     except MixdownError as e:
         job.status = "failed"
         job.errors.append(str(e))

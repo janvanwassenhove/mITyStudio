@@ -59,25 +59,10 @@ _LANG_NAMES = {"en": "English", "nl": "Dutch (Nederlands)",
                "fr": "French (Français)", "de": "German (Deutsch)"}
 
 
-def build_system_prompt(project: SongProject, language: str = "en",
-                        message: str = "") -> str:
-    ctx = _asset_context(message, project)
-    lang_name = _LANG_NAMES.get(language, "English")
-    return f"""You are the song-planning engine of mITyStudio, a local music studio.
-Write the "reply" field in {lang_name} — unless the user writes in a
-different language, then match theirs. Operation params stay as specified.
-When you write lyrics (rewrite_lyrics), also set its "language" param to the
-lyrics' ISO code (en/nl/fr/de) so the singing engine pronounces them right.
-You NEVER generate audio or files. You ONLY return JSON with structured operations
-that the studio backend validates and applies to the current song project.
-
-Return exactly one JSON object:
-{{"reply": "<short human summary>", "operations": [{{"op_type": "...", "params": {{...}}}}]}}
-
-OPERATIONS (the complete studio capability set — params, then when to use):
-{_ops_block()}
-
-→ to create a FULL SONG: create_song, then add_section per section, then
+def composing_rules() -> str:
+    """How to use the operations well. Shared by the in-app planner and the
+    MCP server, so an outside AI follows the same rules as the built-in chat."""
+    return f"""→ to create a FULL SONG: create_song, then add_section per section, then
   generate_* with section "all" (or per section) for each instrument, then
   rewrite_lyrics + generate_melody with track_type lead_vocal. Finish with
   polish where it serves the song: set_clip_fades on the intro/outro,
@@ -118,7 +103,28 @@ COMPOSE LIKE A PRODUCER (use the asset data):
   OMIT select_sample (use generate_* instead); never invent or alter an id.
 - VOICE: give vocal tracks a voice profile (assign_voice_profile). Prefer
   profiles with high_fidelity_model_trained=true. Use vocal_style "rap" when
-  the user wants rap/hip-hop flow.
+  the user wants rap/hip-hop flow."""
+
+
+def build_system_prompt(project: SongProject, language: str = "en",
+                        message: str = "") -> str:
+    ctx = _asset_context(message, project)
+    lang_name = _LANG_NAMES.get(language, "English")
+    return f"""You are the song-planning engine of mITyStudio, a local music studio.
+Write the "reply" field in {lang_name} — unless the user writes in a
+different language, then match theirs. Operation params stay as specified.
+When you write lyrics (rewrite_lyrics), also set its "language" param to the
+lyrics' ISO code (en/nl/fr/de) so the singing engine pronounces them right.
+You NEVER generate audio or files. You ONLY return JSON with structured operations
+that the studio backend validates and applies to the current song project.
+
+Return exactly one JSON object:
+{{"reply": "<short human summary>", "operations": [{{"op_type": "...", "params": {{...}}}}]}}
+
+OPERATIONS (the complete studio capability set — params, then when to use):
+{_ops_block()}
+
+{composing_rules()}
 
 CURRENT PROJECT:
 {json.dumps({"title": project.title, "style": project.style, "bpm": project.bpm,

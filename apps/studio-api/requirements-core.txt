@@ -13,3 +13,4 @@ pillow>=10.0
 pyworld
 anthropic>=0.40
 openai>=1.50
+mcp>=2.4,<3

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, Header, HTTPException, UploadFile
 
 from ..config import get_config
 from pydantic import BaseModel, Field
@@ -78,12 +78,23 @@ def get_project(project_id: str) -> SongProject:
         raise HTTPException(404, "project not found")
 
 
+@router.get("/{project_id}/external-revision")
+def external_revision(project_id: str) -> dict:
+    """Changes whenever an outside AI (MCP) edits the project."""
+    return {"revision": project_repo.external_revision(project_id)}
+
+
 @router.put("/{project_id}")
-def update_project(project_id: str, data: dict) -> SongProject:
+def update_project(project_id: str, data: dict,
+                   x_mity_revision: str | None = Header(default=None)
+                   ) -> SongProject:
     try:
         project_repo.load_project(project_id)
     except ProjectNotFound:
         raise HTTPException(404, "project not found")
+    if x_mity_revision is not None \
+            and x_mity_revision != project_repo.external_revision(project_id):
+        raise HTTPException(409, "project was changed outside the studio")
     data["id"] = project_id
     project, errors = project_repo.validate_project_data(data)
     if project is None:

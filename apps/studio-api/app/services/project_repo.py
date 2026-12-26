@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import time
+import uuid
 
 from pydantic import ValidationError
 
@@ -32,8 +35,46 @@ def save_project(project: SongProject) -> SongProject:
     project.touch()
     path = _project_path(project.id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(project.model_dump_json(indent=2), encoding="utf-8")
+    _write_atomic(path, project.model_dump_json(indent=2))
     return project
+
+
+def _write_atomic(path, text: str) -> None:
+    """Replace the file in one step: the MCP server is a second process, so
+    the app must never read a half-written project."""
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for attempt in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:      # Windows: a reader has the file open
+            if attempt == 19:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05)
+
+
+# --- changes made from outside the app (MCP) ------------------------------
+# The studio UI keeps the project in memory and saves it whole. It polls this
+# revision to pick up outside changes, and sends it along when saving so an
+# outdated copy can never overwrite them.
+
+def _external_path(project_id: str):
+    return _project_path(project_id).with_name("external-revision.txt")
+
+
+def external_revision(project_id: str) -> str:
+    try:
+        return _external_path(project_id).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def mark_external_change(project_id: str) -> str:
+    revision = uuid.uuid4().hex
+    _write_atomic(_external_path(project_id), revision)
+    return revision
 
 
 def load_project(project_id: str) -> SongProject:
