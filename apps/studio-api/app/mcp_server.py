@@ -25,9 +25,9 @@ from pydantic import ValidationError
 from .config import get_config
 from .models.operations import ChatOperation
 from .models.song import SongProject
-from .services import (arrangement_metrics, asset_repo, asset_retrieval,
-                       mix_export, operation_planner, operation_session,
-                       project_repo, voice_profiles)
+from .services import (ai_connect, arrangement_metrics, asset_repo,
+                       asset_retrieval, mix_export, operation_planner,
+                       operation_session, project_repo, voice_profiles)
 
 log = logging.getLogger(__name__)
 
@@ -272,40 +272,27 @@ def check_export(project_id: str) -> dict:
 
 def connection_config() -> str:
     """Ready-to-paste settings for each AI app, with this machine's paths."""
-    python = sys.executable
-    env = {"PYTHONPATH": str(Path(__file__).resolve().parents[1]),
-           "MITY_ROOT": str(get_config().root)}
-    args = ["-m", "app.mcp_server"]
-    as_json = json.dumps({"mcpServers": {"mitystudio": {
-        "command": python, "args": args, "env": env}}}, indent=2,
-        ensure_ascii=False)
-
-    def q(text: str) -> str:
-        return json.dumps(text, ensure_ascii=False)   # also valid TOML
-
-    toml = "\n".join([
-        "[mcp_servers.mitystudio]", f"command = {q(python)}",
-        f"args = [{', '.join(map(q, args))}]",
-        "startup_timeout_sec = 60", "tool_timeout_sec = 120", "",
-        "[mcp_servers.mitystudio.env]",
-        *(f"{k} = {q(v)}" for k, v in env.items())])
-    env_flags = " ".join(f'-e "{k}={v}"' for k, v in env.items())
+    e = ai_connect.entry()
+    as_json = json.dumps({"mcpServers": {ai_connect.NAME: e}}, indent=2,
+                         ensure_ascii=False)
+    env_flags = " ".join(f'-e "{k}={v}"' for k, v in e["env"].items())
     return f"""\
 Claude desktop app
-  Settings > Developer > Edit Config, merge this in, restart Claude:
+  Easiest: mITyStudio > Settings > Connect. By hand: merge this into
+  claude_desktop_config.json and restart Claude. On Windows that file may be
+  in %LOCALAPPDATA%\\Packages\\Claude_...\\LocalCache\\Roaming\\Claude:
 
 {as_json}
 
 Claude Code
   Run in a terminal (PowerShell or bash):
 
-claude mcp add mitystudio --scope user {env_flags} -- "{python}" {' '.join(args)}
+claude mcp add mitystudio --scope user {env_flags} -- "{e['command']}" {' '.join(e['args'])}
 
 ChatGPT desktop app and Codex
   Add to .codex/config.toml in your user folder, then restart:
 
-{toml}
-
+{ai_connect.toml_block()}
 Google Antigravity
   Merge the same JSON as for the Claude desktop app into
   .gemini/config/mcp_config.json in your user folder.

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 
 const { t } = useI18n()
 
@@ -115,14 +115,53 @@ function onProviderChange() {
   void loadModels()
 }
 
-onMounted(load)
+// --- the user's own AI apps, connected over MCP ---
+interface AiApp { id: string; name: string; installed: boolean; connected: boolean }
+const aiApps = ref<AiApp[]>([])
+const aiBusy = ref('')
+const aiMessage = ref('')
+
+async function toggleAiApp(app: AiApp) {
+  const connect = !app.connected
+  aiBusy.value = app.id
+  aiMessage.value = ''
+  try {
+    aiApps.value = await api.put<AiApp[]>(`/settings/ai-apps/${app.id}`, { connected: connect })
+    aiMessage.value = t(connect ? 'settings.aiDone' : 'settings.aiRemoved', { name: app.name })
+  } catch (e) {
+    aiMessage.value = '✗ ' + (e instanceof ApiError ? String(e.detail) : String(e))
+  } finally {
+    aiBusy.value = ''
+  }
+}
+
+onMounted(async () => {
+  void load()
+  try { aiApps.value = await api.get<AiApp[]>('/settings/ai-apps') } catch { /* section stays hidden */ }
+})
 </script>
 
 <template>
   <div class="settings">
     <h2>{{ t('nav.settings') }}</h2>
+    <div v-if="aiApps.length" class="panel form">
+      <h3>{{ t('settings.aiTitle') }}</h3>
+      <p class="dim small">{{ t('settings.aiBlurb') }}</p>
+      <div v-for="a in aiApps" :key="a.id" class="ai-row">
+        <span class="ai-name">{{ a.name }}</span>
+        <span class="small" :class="a.connected ? 'ai-on' : 'dim'">
+          {{ a.connected ? '● ' + t('settings.aiConnected') : a.installed ? '' : t('settings.aiMissing') }}
+        </span>
+        <button v-if="a.installed" :class="{ primary: !a.connected }"
+                :disabled="aiBusy !== ''" @click="toggleAiApp(a)">
+          {{ aiBusy === a.id ? t('settings.aiBusy')
+            : a.connected ? t('settings.aiDisconnect') : t('settings.aiConnect') }}
+        </button>
+      </div>
+      <p v-if="aiMessage" class="ai-message" role="status">{{ aiMessage }}</p>
+    </div>
     <div v-if="settings" class="panel form">
-      <h3>{{ t('settings.llmProvider') }}</h3>
+      <h3>{{ t('settings.builtInChat') }}</h3>
       <p class="dim small">
         {{ t('settings.llmBlurb') }}
       </p>
@@ -193,6 +232,10 @@ onMounted(load)
 .settings { padding: 24px; max-width: 620px; }
 .form { padding: 18px; display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
 h3 { margin: 0; }
+.ai-row { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.ai-name { flex: 1; }
+.ai-on { color: var(--ok); }
+.ai-message { margin: 0; font-size: 12px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-dim); }
 .row2 { display: flex; gap: 16px; }
 .row-btns { display: flex; gap: 8px; align-items: center; }

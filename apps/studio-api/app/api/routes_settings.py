@@ -3,11 +3,32 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from ..services import ai_connect
 from ..services.llm import settings as llm_settings
 from ..services.llm.provider import get_provider
 from ..services.llm.settings import PROVIDERS, LlmSettings
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+
+@router.get("/ai-apps")
+def get_ai_apps() -> list[dict]:
+    """The user's own AI apps on this computer and whether they are connected
+    to this studio over MCP (docs/mcp.md)."""
+    return ai_connect.status()
+
+
+class AiAppUpdate(BaseModel):
+    connected: bool
+
+
+@router.put("/ai-apps/{app_id}")
+def put_ai_app(app_id: str, update: AiAppUpdate) -> list[dict]:
+    try:
+        ai_connect.set_connection(app_id, update.connected)
+    except ai_connect.ConnectError as e:
+        raise HTTPException(409, str(e))
+    return ai_connect.status()
 
 
 class LlmSettingsUpdate(BaseModel):

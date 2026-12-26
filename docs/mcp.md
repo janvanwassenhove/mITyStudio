@@ -11,21 +11,15 @@ the studio's tools, so there is no API key and no per-provider model setup.
 
 ## Connect
 
-From the repository root, on Windows:
+Open mITyStudio, go to **Settings**, and press **Connect** next to your AI
+app. Quit that app completely, start it again, and it is ready. Pressing
+Connect in the installed desktop app uses its own song folder; pressing it in
+a development copy uses that copy's songs.
 
-```powershell
-apps\studio-api\.venv\Scripts\python -m pip install -r apps\studio-api\requirements-core.txt
-cd apps\studio-api
-.venv\Scripts\python -m app.mcp_server --print-config
-```
-
-On macOS or Linux use `.venv/bin/python`. The last command prints the exact
-settings for each app, with the right paths for your machine. Paste them in
-and restart the app.
-
-The songs come from `MITY_ROOT`. If you use the installed desktop app, set
-`MITY_ROOT` to the workspace folder you chose there before running
-`--print-config`; otherwise you get the repository's own projects.
+The button adds one `mitystudio` entry to the AI app's own settings file and
+keeps a backup next to it (`*.mitystudio-backup`). Disconnect removes the
+entry. To do it by hand, run this in `apps/studio-api` with the backend's
+Python: `python -m app.mcp_server --print-config`.
 
 Then ask, for example: *"Create a ska-punk song in mITyStudio about Monday
 mornings, with horns, and export it as WAV."*
