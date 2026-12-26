@@ -426,6 +426,23 @@ def update_lyric_line(project_id: str, line_id: str,
     return result
 
 
+@router.post("/{project_id}/lyrics/lines/{line_id}/sing-again")
+def sing_line_again(project_id: str, line_id: str) -> dict:
+    """Ask for another take of one line, same words and melody. It is sung on
+    the next render; undo brings the earlier take back."""
+    from ..services import vocal_engine
+
+    try:
+        project = project_repo.load_project(project_id)
+    except ProjectNotFound:
+        raise HTTPException(404, "project not found")
+    lines = vocal_engine.sing_again(project, [line_id])
+    if not lines:
+        raise HTTPException(404, "lyric line not found")
+    project_repo.save_project(project)
+    return {"lines": lines}
+
+
 @router.get("/{project_id}/lyrics/history")
 def lyrics_history(project_id: str) -> list[dict]:
     try:

@@ -211,3 +211,205 @@ def test_new_recordings_make_a_voice_sing_again(workspace, monkeypatch):
     before = ve.vocal_fingerprint(project, track)
     who.source_recording_ids = ["r1", "r2"]
     assert ve.vocal_fingerprint(project, track) != before
+
+
+# --- another take, and stopping ----------------------------------------------
+
+def test_sing_again_only_redoes_that_line(workspace, fake_singer, tmp_path):
+    from app.services import vocal_engine as ve
+    p, track = _song([("dit is het refrein", 0, 5), ("dit is het einde", 40, 4),
+                      ("Dit is het refrein", 80, 5)])
+    ref, out = tmp_path / "ref.wav", tmp_path / "stem.wav"
+    write_wav(ref, np.zeros((RATE, 1), np.float32), RATE)
+    engine.sing(p, track, ref, None, out)
+    done, before = len(fake_singer), ve.vocal_fingerprint(p, track)
+    assert all("take" not in j for j in fake_singer)   # old results stay valid
+    assert ve.sing_again(p, [p.lyrics.lines[0].id]) == ["dit is het refrein"]
+    # the chorus that returns follows, the other line does not
+    assert [ln.take for ln in p.lyrics.lines] == [1, 0, 1]
+    assert ve.vocal_fingerprint(p, track) != before
+    engine.sing(p, track, ref, None, out)
+    new = fake_singer[done:]
+    assert new and all(j["take"] == 1 and "refrein" in " ".join(j["lyrics"])
+                       for j in new)
+    # undo: the earlier take is still there
+    for ln in p.lyrics.lines:
+        ln.take = 0
+    assert ve.vocal_fingerprint(p, track) == before
+    count = len(fake_singer)
+    engine.sing(p, track, ref, None, out)
+    assert len(fake_singer) == count
+
+
+def test_changed_words_are_noticed(workspace):
+    """Same number of syllables, so the notes do not change."""
+    from app.services import vocal_engine as ve
+    p, track = _song([("ik zing een lied", 0, 4)])
+    before = ve.vocal_fingerprint(p, track)
+    p.lyrics.lines[0].text = "ik zing een zin"
+    assert ve.vocal_fingerprint(p, track) != before
+
+
+def test_sing_again_over_the_api_and_in_the_chat(client, workspace):
+    from app.services import operation_applier as oa, project_repo
+    p, _ = _song([("ik zing een lied", 0, 4), ("en nog een lied", 8, 4)])
+    project_repo.save_project(p)
+    url = f"/api/projects/{p.id}/lyrics/lines"
+    r = client.post(f"{url}/{p.lyrics.lines[1].id}/sing-again")
+    assert r.json() == {"lines": ["en nog een lied"]}
+    assert client.post(f"{url}/nope/sing-again").status_code == 404
+    p = project_repo.load_project(p.id)
+    assert [ln.take for ln in p.lyrics.lines] == [0, 1]
+    oa.op_sing_again(p, {"line": "Ik zing"})
+    oa.op_sing_again(p, {"section": "Verse"})
+    assert [ln.take for ln in p.lyrics.lines] == [2, 2]
+    for bad in ({}, {"line": "bestaat niet"}):
+        with pytest.raises(oa.OperationError):
+            oa.op_sing_again(p, bad)
+
+
+def test_stopping_ends_the_singing(client, workspace, monkeypatch):
+    """A real process that would run for a minute, stopped by the API."""
+    import sys
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    assert client.post("/api/voice/singer/stop").json() == {"stopped": False}
+    started = threading.Event()
+    real = engine.subprocess.Popen
+
+    def popen(_args, **kw):
+        proc = real([sys.executable, "-c", "import time; time.sleep(60)"], **kw)
+        started.set()
+        return proc
+
+    monkeypatch.setattr(engine, "subprocess", SimpleNamespace(
+        Popen=popen, PIPE=engine.subprocess.PIPE))
+    monkeypatch.setattr(engine, "python_exe", lambda: Path(sys.executable))
+    seen: list[Exception] = []
+
+    def work():
+        try:
+            engine.run_worker([{"out": str(workspace.root / "x.wav")}])
+        except Exception as e:  # noqa: BLE001 - checked below
+            seen.append(e)
+
+    t = threading.Thread(target=work)
+    began = time.monotonic()
+    t.start()
+    assert started.wait(20)
+    assert client.post("/api/voice/singer/stop").json() == {"stopped": True}
+    t.join(20)
+    assert time.monotonic() - began < 30
+    assert isinstance(seen[0], engine.SingerStopped)
+    assert not client.get("/api/voice/singer/status").json()["rendering"]["active"]
+
+
+def test_a_stopped_render_keeps_the_old_voice(client, workspace, fake_singer,
+                                              monkeypatch):
+    from app.services import project_repo, vocal_engine as ve
+    monkeypatch.setattr(ve.Voice, "reference",
+                        lambda self: (workspace.root / "ref.wav", None))
+    write_wav(workspace.root / "ref.wav", np.zeros((RATE, 1), np.float32), RATE)
+    p, _ = _song([("ik zing een lied", 0, 4)])
+    project_repo.save_project(p)
+    url = f"/api/projects/{p.id}/render/auto"
+    first = client.post(url).json()
+    assert first["changed"] and not first["stopped"], first
+    stem = next(s for s in project_repo.load_project(p.id).stems)
+    line = p.lyrics.lines[0].id
+    client.post(f"/api/projects/{p.id}/lyrics/lines/{line}/sing-again")
+
+    def stopped(*_a, **_k):
+        raise engine.SingerStopped("stopped")
+    monkeypatch.setattr(engine, "run_worker", stopped)
+    r = client.post(url).json()
+    assert r["stopped"] and r["vocals_pending"] and not r["errors"], r
+    kept = next(s for s in project_repo.load_project(p.id).stems)
+    assert kept.path == stem.path and (workspace.root / kept.path).exists()
+    # playing the band reports that there is still something to sing
+    assert client.post(url + "?vocals=false").json()["vocals_pending"]
+
+
+# --- the melody a voice gets --------------------------------------------------
+
+@pytest.mark.parametrize("bpm,bars", [(70, 8), (96, 8), (96, 4), (140, 8), (120, 2)])
+def test_melodies_follow_the_words(bpm, bars):
+    from app.services.lyric_text import line_stresses, line_syllables
+    from app.services.music_gen import generate_vocal_melody
+    lines = ["De straat is leeg, de lampen branden zacht",
+             "Ik loop naar huis en denk aan wat je zei"]
+    p = SongProject(title="t", bpm=bpm, key="G major")
+    s = Section(name="Couplet", start_bar=0, length_bars=bars)
+    p.sections = [s]
+    p.lyrics.lines = [LyricsLine(section_id=s.id, text=t) for t in lines]
+    notes = generate_vocal_melody(p, s, lines).note_events
+    want = [x for t in lines for x in line_syllables(t)]
+    assert [n.lyric_syllable for n in notes] == want
+    stress = [x for t in lines for x in line_stresses(t, "nl")]
+    size = [n.duration_beats for n in notes]
+    strong = [d for d, x in zip(size, stress) if x]
+    weak = [d for d, x in zip(size, stress) if not x]
+    assert np.mean(strong) > 1.2 * np.mean(weak)
+    ends = [n.start_beat + n.duration_beats for n in notes]
+    # one voice, inside the section, and never silent for long
+    assert all(b.start_beat >= e - 0.03 for e, b in zip(ends, notes[1:]))
+    assert ends[-1] <= bars * 4
+    gaps = [(b.start_beat - e) * 60 / bpm for e, b in zip(ends, notes[1:])]
+    assert max(gaps) < 3.5
+    assert max(abs(a.midi_note - b.midi_note)
+               for a, b in zip(notes, notes[1:])) <= 7
+
+
+def test_a_chorus_that_returns_has_the_same_tune():
+    from app.services.music_gen import generate_vocal_melody
+    p = SongProject(title="t", bpm=100, key="A minor")
+    p.sections = [Section(name="Refrein", start_bar=0, length_bars=4, energy=.8),
+                  Section(name="Refrein 2", start_bar=8, length_bars=4, energy=.9),
+                  Section(name="Couplet", start_bar=4, length_bars=4, energy=.8)]
+    a, b, c = ([(n.midi_note, n.start_beat, n.duration_beats) for n in
+                generate_vocal_melody(p, s, ["Blijf nog even hier bij mij"]
+                                      ).note_events] for s in p.sections)
+    assert a == b != c
+
+
+def test_a_new_take_of_one_line_leaves_its_neighbours_alone(
+        workspace, fake_singer, tmp_path, monkeypatch):
+    """Two lines close together are sung in one go."""
+    from app.services import vocal_engine as ve
+    p, track = _song([("ik zing een lied", 0, 4), ("en nog een lied", 5, 4),
+                      ("dat is het einde", 10, 5)])
+    assert len(engine.phrases_of(p, track)) == 1
+    ref = tmp_path / "ref.wav"
+    write_wav(ref, np.zeros((RATE, 1), np.float32), RATE)
+    engine.sing(p, track, ref, None, tmp_path / "a.wav")
+
+    def other(jobs, **_k):              # recognisable: a constant
+        for j in jobs:
+            n = int((j["notes"][-1]["offset"] + 0.3) * engine.SAMPLE_RATE)
+            write_wav(Path(j["out"]), np.full((n, 1), 0.3, np.float32),
+                      engine.SAMPLE_RATE)
+        return []
+    monkeypatch.setattr(engine, "run_worker", other)
+    ve.sing_again(p, [p.lyrics.lines[1].id])
+    engine.sing(p, track, ref, None, tmp_path / "b.wav")
+    (a, rate), (b, _) = (read_audio(tmp_path / f) for f in ("a.wav", "b.wav"))
+    part = lambda x, s, e: x[int(s * rate):int(e * rate), 0]  # noqa: E731
+    assert np.allclose(part(a, 0, 1.9), part(b, 0, 1.9), atol=1e-3)
+    assert np.allclose(part(a, 5.0, 7.4), part(b, 5.0, 7.4), atol=1e-3)
+    assert np.std(part(b, 2.6, 4.4)) < 1e-3 < abs(np.mean(part(b, 2.6, 4.4)))
+
+
+@pytest.mark.parametrize("lang,line,want", [
+    ("nl", "Blijf nog even hier bij mij vannacht", "10101" "0101"),
+    ("nl", "De straat is leeg", "0101"),
+    ("en", "Hello darkness my old friend", "0110011"),
+    ("de", "Heute singe ich allein", "1010001"),
+    ("fr", "Je marche dans la nuit", "010001"),
+])
+def test_stress_follows_speech(lang, line, want):
+    from app.services.lyric_text import line_stresses, line_syllables
+    got = line_stresses(line, lang)
+    assert len(got) == len(line_syllables(line))
+    assert "".join("1" if x else "0" for x in got) == want

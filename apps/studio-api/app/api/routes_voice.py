@@ -85,6 +85,13 @@ def singer_install() -> dict:
     return start_install()
 
 
+@router.post("/singer/stop")
+def singer_stop() -> dict:
+    """End the singing that is going on. The voice that was there stays."""
+    from ..services.singer.engine import stop_singing
+    return {"stopped": stop_singing()}
+
+
 @router.get("/singer/demo/{gender}")
 def singer_demo(gender: str) -> FileResponse:
     """Hear a demo voice. These voices belong to nobody."""

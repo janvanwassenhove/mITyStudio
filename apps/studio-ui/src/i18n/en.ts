@@ -58,6 +58,10 @@ export default {
     timeSig: 'Time signature', ruler: 'Ruler in', rulerBars: 'bars', rulerSeconds: 'seconds',
     songs: 'Songs', singing: 'singing… {pct}%',
     singingTip: 'The voice joins as soon as it is sung. You can keep working and listening.',
+    stopSinging: 'Stop singing',
+    stopSingingTip: 'Stop making the vocals. The voice you already had stays.',
+    singNow: 'Sing now',
+    singNowTip: 'You stopped the singing. Click to sing the vocals after all.',
   },
   ctx: {
     rename: 'Rename…', renamePrompt: 'New name:', duplicate: 'Duplicate', delete: 'Delete…',
@@ -215,6 +219,9 @@ export default {
     v: {
       edit: 'edit', chat: 'chat', restore: 'restore', import: 'import',
     },
+    again: 'Sing this line again: {line}',
+    againTip: 'Sing this line again: same words and melody, another performance. Undo brings the earlier one back.',
+    againBusy: 'The line is being sung again. You can keep playing and working.',
   },
   settings: {
     gptContinue: 'Continue with ChatGPT', gptPlanTitle: 'You\'re using your ChatGPT plan',

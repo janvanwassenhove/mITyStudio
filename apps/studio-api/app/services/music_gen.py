@@ -19,10 +19,13 @@ Seeded randomness keeps every (project, section) render reproducible.
 """
 from __future__ import annotations
 
+import itertools
+import math
 import random
 import re
 
 from ..models.song import Clip, NoteEvent, Section, SongProject
+from . import lyric_text
 from .genres import GenreProfile, genre_profile, profile_for
 
 _NOTE_OFFSETS = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4,
@@ -566,24 +569,104 @@ def _make_motif(rng: random.Random, bpb: float) -> list[tuple[float, float, int]
     return contour
 
 
+def _vocal_step(bpm: float, pace: float) -> float:
+    """Length of a quick syllable in beats: the note value that comes closest
+    to how fast people sing at this tempo."""
+    want = 0.34 * pace * bpm / 60
+    return min((0.25, 0.5, 1.0, 2.0), key=lambda s: abs(math.log(s / want)))
+
+
+def _sung_rhythm(stresses: list[bool], step: float, room: float,
+                 tempo_beats: float, hold: float,
+                 rng: random.Random) -> list[tuple[float, float]]:
+    """(onset, length) in beats per syllable, from the start of the phrase.
+
+    Speech rhythm on a musical grid: stressed syllables fall on the strong
+    steps and get the longer notes, little words slip in between or lead in,
+    and the last note is held."""
+    n = len(stresses)
+    first = stresses.index(True) if True in stresses else 0
+    at = [i for i in range(first, n) if stresses[i]] or [first]
+    # a stressed syllable with the weak ones after it fills whole strong steps
+    size = [max(2, (b - a) + (b - a) % 2) for a, b in zip(at, [*at[1:], n])]
+    # sung slower than spoken: some stressed syllables get more time
+    want = round(tempo_beats * n / step)
+    order = list(range(len(at) - 1))
+    rng.shuffle(order)
+    for g in order:
+        if sum(size) + 2 > want:
+            break
+        size[g] += 2
+    lead = first + first % 2            # weak syllables before the first beat
+    units: list[tuple[float, float]] = [(lead - first + i, 1)
+                                        for i in range(first)]
+    pos = lead
+    for g, (a, b) in enumerate(zip(at, [*at[1:], n])):
+        weak = b - a - 1
+        units.append((pos, size[g] - weak))
+        units.extend((pos + size[g] - weak + k, 1) for k in range(weak))
+        pos += size[g]
+    notes = [(o * step, d * step) for o, d in units]
+    end = notes[-1][0] + hold
+    if end > room:
+        end = max(notes[-1][0] + step, min(end, room))
+    notes[-1] = (notes[-1][0], end - notes[-1][0])
+    if end > room * 1.25:
+        # far too many words for these bars: nearly even, or the little words
+        # become too short to sing
+        weights = [1.4 if s else 1.0 for s in stresses]
+        weights[-1] = 1.6
+        notes, at_beat = [], 0.0
+        for w in weights:
+            notes.append((at_beat, w * room / sum(weights)))
+            at_beat += notes[-1][1]
+    elif end > room:                    # crowded: everything a bit faster
+        notes = [(o * room / end, d * room / end) for o, d in notes]
+    return notes
+
+
+def _split_line(line: str, stresses: list[bool]) -> int:
+    """Where a singer breathes halfway: after how many syllables. At a comma
+    when there is one near the middle, else between two words, and not after a
+    little word ("home and | think")."""
+    words = lyric_text.line_words(line)
+    total = sum(map(len, words))
+    ends = list(itertools.accumulate(map(len, words)))
+    commas = {len(lyric_text.line_syllables(line[:m.start()]))
+              for m in re.finditer(r"[,;:.!?–-](?=\s)", line)}
+    best = [e for e in ends if e in commas and 3 <= e <= total - 3] or \
+        [e for e in ends if 3 <= e <= total - 3]
+    weight = {e: any(stresses[e - len(w):e]) for e, w in zip(ends, words)}
+    return min(best, key=lambda e: abs(e - total / 2)
+               + (0 if weight[e] else 3)) if best else 0
+
+
+def _vocal_kind(section: Section) -> str:
+    """Choruses share their tune, and so do verses: "Refrein 2" = "Refrein"."""
+    name = re.sub(r"\b(final|last|laatste|dernier|letzter?)\b", "",
+                  section.name.lower())
+    return re.sub(r"[\W\d_]+", "", name) or section.id
+
+
 def generate_vocal_melody(project: SongProject, section: Section,
                           lyrics_lines: list[str],
                           rap: bool = False,
                           harmony: bool = False,
                           pace: float = 1.0) -> Clip:
-    """Singable vocal melody: exactly ONE note per syllable, phrased per
-    lyric line with breaths between lines, contour arcs that resolve to
-    chord tones. Rap mode keeps a tight monotone-ish rhythm instead.
+    """Singable vocal melody: exactly ONE note per syllable, so that every
+    word lands on its own note.
 
-    The 1:1 syllable↔note mapping is what lets the clone-singing engine
-    place every word exactly on its note (fluent, on-beat vocals).
-    """
+    Sung lines follow the stress of the words, start with a lead-in where the
+    words ask for one, breathe halfway when there is room, and end on a held
+    note. The tune of a line depends on the kind of section, not on the
+    section itself: a chorus that returns is the same tune, which is what a
+    listener expects (and it is sung only once). Rap keeps a tight, nearly
+    monotone flow instead."""
     bpb = project.beats_per_bar
     length = section.length_bars * bpb
     scale = scale_notes(project.key)
     chords = chord_progression(project.key, project.style.lower(),
                                section.length_bars)
-    rng = _rng(project, section, "vocal")
     notes: list[NoteEvent] = []
 
     lines = [(l, _syllables(l)) for l in lyrics_lines if _syllables(l)]
@@ -594,37 +677,32 @@ def generate_vocal_melody(project: SongProject, section: Section,
 
     slot = length / len(lines)          # beats available per line
     center = 65 if section.energy > 0.6 else 62
+    pace = max(pace, 0.5)
+    language = lyric_text.resolve_lyrics_language(project)
+    step = _vocal_step(project.bpm, pace)
+    beat_s = 60 / project.bpm
+    kind = _vocal_kind(section)
+    # every scale note a melody may use, low to high
+    ladder = [m for m in range(center - 7, center + 11) if m % 12 in scale]
+
+    def grid(beat: float) -> float:
+        """Lines start on a beat, however the bars are divided over them."""
+        return float(round(beat)) if slot >= 2 else beat
 
     for li, (line, syls) in enumerate(lines):
-        line_start = li * slot
-        # rest at the end of every line — shrinks when the section is packed
-        # so crowded lyrics spend their time on words, not pauses
-        crowded = slot / max(len(syls), 1) < 0.5
-        breath = min(1.0, slot * (0.08 if crowded else 0.18))
-        usable = slot - breath
+        rng = random.Random(f"{project.id}:{kind}:{li}:vocal")
+        line_start = grid(li * slot)
+        room = (length if li == len(lines) - 1 else grid((li + 1) * slot)) \
+            - line_start
         n = len(syls)
-        # rhythm: mostly even syllables, stretched last syllable of the line.
-        # `pace` stretches the per-syllable time (slow singing on request);
-        # the floor keeps crowded sections from machine-gunning syllables —
-        # when even the floor doesn't fit, syllables get the room there is.
-        pace = max(pace, 0.5)
-        base_dur = max(min(usable / n, 1.0 * pace),
-                       min(0.35 * pace, usable / n if n else 0.35))
-        durs = [base_dur] * n
-        durs[-1] = min(base_dur * 2.2, usable - base_dur * (n - 1) + base_dur)
-        if not rap:
-            for i in range(0, n - 1):
-                if rng.random() < 0.2:  # occasional pushed short pair
-                    durs[i] *= 0.75
-        total_needed = sum(durs)
-        if total_needed > usable and total_needed > 0:
-            scalef = usable / total_needed
-            durs = [d * scalef for d in durs]
 
-        bar0 = int(line_start // bpb) % len(chords)
-        chord = chords[bar0]
         if rap:
             # rap: 1-3 pitches around the root, rhythm carries everything
+            usable = room - min(1.0, room * 0.08)
+            dur = max(min(usable / n, 1.0 * pace),
+                      min(0.35 * pace, usable / n))
+            durs = [dur] * (n - 1) + [min(dur * 2.2, usable - dur * (n - 1))]
+            chord = chords[int(line_start // bpb) % len(chords)]
             root = _nearest_octave(chord[0], center)
             beat = line_start
             for i, syl in enumerate(syls):
@@ -635,30 +713,73 @@ def generate_vocal_melody(project: SongProject, section: Section,
                 beat += durs[i]
             continue
 
-        # sung contour: arc up to a mid-line peak, resolve to a chord tone
-        start_pitch = _nearest_octave(rng.choice(chord), center)
-        peak_i = max(n // 2, 1)
-        degree = scale.index(start_pitch % 12) if start_pitch % 12 in scale else 0
-        beat = line_start
-        pitch = start_pitch
-        for i, syl in enumerate(syls):
-            if i == 0:
-                pitch = start_pitch
-            elif i == n - 1:
-                bar_i = int(beat // bpb) % len(chords)
-                pitch = _nearest_octave(
-                    min(chords[bar_i], key=lambda c: abs(_nearest_octave(c, pitch) - pitch)),
-                    pitch)  # land on a chord tone
-            else:
-                move = 1 if i < peak_i else -1
-                if rng.random() < 0.3:
-                    move = rng.choice([-1, 0, 1])
-                degree = max(-3, min(9, degree + move))
-                pitch = _nearest_octave(scale[degree % 7], center + (4 if i < peak_i else 0))
-            _note(notes, pitch, beat, durs[i] * 0.95,
-                  92 + int(20 * section.energy) + (6 if i == 0 else 0),
-                  rng, length, 0.012, syllable=syl)
-            beat += durs[i]
+        stresses = lyric_text.line_stresses(line, language)
+        if len(stresses) != n:
+            stresses = [i % 2 == 0 for i in range(n)]
+        # about 0.42 s per syllable on average, held notes not counted
+        rate = 0.42 * pace / beat_s
+        # one breath of singing, or two halves when the bars leave room for it
+        cut = _split_line(line, stresses) if n >= 6 \
+            and room >= 1.7 * (n * rate + 1.5 / beat_s) else 0
+        if cut and len(lyric_text.line_syllables(line)) == n:
+            half = max(bpb, bpb * round(room / 2 / bpb))
+            parts = [(0, cut, 0.0, min(half, room)), (cut, n, float(half), 0)]
+        else:
+            parts = [(0, n, 0.0, room)]
+        for pi, (a, b, offset, space) in enumerate(parts):
+            last = pi == len(parts) - 1
+            if pi:
+                # come back in on the next strong beat after a breath
+                strong = bpb / 2 if bpb % 2 == 0 else float(bpb)
+                free = notes[-1].start_beat + notes[-1].duration_beats \
+                    - line_start + 0.35 / beat_s
+                offset = min(offset, math.ceil(free / strong) * strong)
+                space = room - offset
+            breath = min(max(0.35 / beat_s, space * 0.12), space * 0.3)
+            # with bars to spare the words are drawn out instead of leaving
+            # a hole in the middle of the song
+            hold = (2.0 if last else 1.4) / beat_s
+            slow = max(rate, min(1.7 * rate,
+                                 (0.8 * space - hold) / max(b - a, 1)))
+            rhythm = _sung_rhythm(stresses[a:b], step, space - breath, slow,
+                                  hold, rng)
+            # the tune: from a chord note up to a high point past the middle,
+            # and down again; the line ends open or, every second line, home
+            def chord_at(beat: float) -> list[int]:
+                chord = chords[int(beat // bpb) % len(chords)]
+                return [m for m in ladder if m % 12 in {c % 12 for c in chord}]
+            begin = line_start + offset
+            low = min(chord_at(begin), key=lambda m: abs(m - center))
+            top = low + rng.choice([4, 5, 7]) + (0 if pi == 0 else -2)
+            size = b - a
+            peak = max(1, round((size - 1) * rng.choice([0.5, 0.6, 0.7])))
+            # the high point belongs to a word that matters
+            peak = min((k for k in range(1, size) if stresses[a + k]),
+                       key=lambda k: abs(k - peak), default=peak)
+            home = _nearest_octave(scale[0], center)
+            pitch = low
+            for k in range(size):
+                at, dur = rhythm[k]
+                beat = begin + at
+                line_shape = low + (top - low) * (
+                    k / peak if k <= peak
+                    else 1 - (k - peak) / max(size - 1 - peak, 1))
+                if k == size - 1:
+                    choice = chord_at(beat)
+                    goal = home if last and li % 2 else line_shape
+                elif stresses[a + k]:
+                    choice, goal = chord_at(beat), line_shape
+                else:
+                    choice, goal = ladder, line_shape + rng.choice([-1, 0, 1])
+                # small steps are what makes a tune singable
+                near = [m for m in choice if abs(m - pitch) <= 5] or \
+                    [min(choice, key=lambda m: abs(m - pitch))]
+                if k:
+                    pitch = min(near, key=lambda m: (abs(m - goal), m))
+                _note(notes, pitch, beat, dur * 0.95,
+                      92 + int(20 * section.energy)
+                      + (6 if stresses[a + k] else 0),
+                      rng, length, 0.012, syllable=syls[a + k])
 
     if harmony and not rap:
         # backing vocals sing a diatonic third above the lead instead of a

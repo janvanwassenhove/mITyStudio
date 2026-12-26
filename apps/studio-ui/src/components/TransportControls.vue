@@ -283,6 +283,10 @@ async function setTimeSig(ts: string) {
       t('transport.singing', { pct: Math.round(playback.singProgress * 100) }) }}</span>
     <span v-else-if="playback.renderWarnings.length" class="preparing" role="status"
           :title="playback.renderWarnings.join('\n')">{{ playback.renderWarnings[0] }}</span>
+    <button v-if="playback.singing && !playback.singingStopped && !playback.preparing" class="small"
+            :title="t('transport.stopSingingTip')" @click="playback.stopSinging()">{{ t('transport.stopSinging') }}</button>
+    <button v-else-if="playback.singingStopped && !playback.singing" class="small"
+            :title="t('transport.singNowTip')" @click="playback.singNow()">{{ t('transport.singNow') }}</button>
     <span v-if="recStatus" class="dim small" role="status">{{ recStatus }}</span>
     <span class="spacer" />
     <div v-if="studio.project" class="song-tools" :inert="generation.busy">

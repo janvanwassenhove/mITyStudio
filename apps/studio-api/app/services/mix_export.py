@@ -99,7 +99,7 @@ def ensure_stems(project: SongProject, job: ExportJob,
     r = vocal_engine.render_vocal_stems(project)
     job.warnings.extend(r["warnings"])
     job.errors.extend(r["errors"])
-    return False
+    return r["stopped"]
 
 
 def mixdown(project: SongProject, job: ExportJob) -> np.ndarray:
@@ -209,7 +209,9 @@ def export_mix(project: SongProject, formats: list[str],
         # rendering replaces a missing sound; say so instead of refusing
         job.warnings.extend(project_repo.validate_references(project))
 
-        ensure_stems(project, job)
+        if ensure_stems(project, job):
+            job.warnings.append("singing was stopped, so this mix does not "
+                                "have the latest vocals")
         master = mixdown(project, job)
 
         out_dir = cfg.exports_dir / project.id

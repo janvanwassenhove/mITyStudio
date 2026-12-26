@@ -62,6 +62,10 @@ export default {
     timeSig: 'Mesure', ruler: 'Règle en', rulerBars: 'mesures', rulerSeconds: 'secondes',
     songs: 'Chansons', singing: 'chant en cours… {pct} %',
     singingTip: 'La voix s’ajoute dès qu’elle est chantée. Vous pouvez continuer à travailler et à écouter.',
+    stopSinging: 'Arrêter le chant',
+    stopSingingTip: 'Arrêter la création du chant. La voix existante reste.',
+    singNow: 'Chanter maintenant',
+    singNowTip: 'Vous avez arrêté le chant. Cliquez pour créer le chant quand même.',
   },
   ctx: {
     rename: 'Renommer…', renamePrompt: 'Nouveau nom :', duplicate: 'Dupliquer',
@@ -228,6 +232,9 @@ export default {
     v: {
       edit: 'édition', chat: 'chat', restore: 'restauration', import: 'import',
     },
+    again: 'Rechanter cette ligne : {line}',
+    againTip: 'Rechanter cette ligne : mêmes mots et même mélodie, autre interprétation. Annuler rétablit la précédente.',
+    againBusy: 'La ligne est rechantée. Vous pouvez continuer à écouter et à travailler.',
   },
   settings: {
     gptContinue: 'Continuer avec ChatGPT', gptPlanTitle: 'Vous utilisez votre forfait ChatGPT',

@@ -400,7 +400,9 @@ def run(spec: dict) -> None:
         sung = []
         for i, j in enumerate(todo):
             for k in range(per_round):
-                sung.append((j, sample(dit, j, null, silence, seed + k)))
+                # another take starts from other noise, so it sounds different
+                sung.append((j, sample(dit, j, null, silence,
+                                       seed + k + 1000 * j.get("take", 0))))
                 say("progress", stage="sing",
                     value=round(base + width * len(sung)
                                 / (len(todo) * per_round), 3))

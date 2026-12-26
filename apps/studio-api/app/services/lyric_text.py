@@ -72,6 +72,70 @@ def syllable_count(text: str) -> int:
     return max(1, len(line_syllables(text)))
 
 
+# --- which syllables carry the weight ---------------------------------------
+# Little words people do not stress when they speak; a melody that puts them on
+# the beat sounds like a machine reading. Dutch "mij", "jij", "jou" are not in
+# it: they are what you say instead of "me", "je" to stress them.
+_WEAK: dict[str, set[str]] = {
+    "nl": set("""de het een 't 'n en of om te in op aan uit van met voor door bij
+        naar tot dat die dit is was ben zijn wordt je ik we ze hij
+        me m'n mijn z'n haar ons er als dan maar want nog zo wat
+        ook al geen zal kan""".split()),
+    "en": set("""a an the and or but of to in on at for from with by as is was am
+        are be been it its i you he she we they me my your his her our their
+        that this if so than can will would could i'm you're we're it's i'll
+        i've you've we've do does have has had not""".split()),
+    "de": set("""der die das den dem des ein eine einen und oder aber in im an am
+        auf aus von vom mit für zu zum zur bei bis ist war bin bist sind ich du
+        er sie es wir ihr mich dich mir dir mein dein sein wenn als so dass wie
+        nur noch auch""".split()),
+    "fr": set("""le la les un une des du de et ou mais à au aux en dans sur par
+        pour avec sans que qui ne je tu il elle on nous vous ils elles me te se
+        ce cet cette mon ma mes ton ta tes son sa ses est es suis""".split()),
+}
+# first syllables that never carry the stress ("ver-ge-ten", "be-gin")
+_WEAK_PREFIX = {"nl": ("be", "ge", "ver", "ont", "her", "er", "van"),
+                "de": ("be", "ge", "ver", "er", "ent", "zer", "emp"),
+                "en": ("a", "be", "re", "de", "for", "to", "un"), "fr": ()}
+# everyday words in songs that are stressed late without such a prefix
+_LATE = set("""alleen misschien opnieuw voorbij muziek gitaar natuurlijk elkaar
+    waarom daarom hello goodbye myself yourself himself herself without perhaps
+    guitar allein zusammen vielleicht zurück musik gitarre warum vorbei
+    """.split())
+
+
+def line_words(line: str) -> list[list[str]]:
+    """The syllables of a line, word by word."""
+    return [word_syllables(w) for w in WORD_RE.findall(line)]
+
+
+def line_stresses(line: str, language: str) -> list[bool]:
+    """Per syllable: does a speaker lean on it? A rule of thumb, good enough
+    to keep "de" and "the" off the beat."""
+    lang = language if language in _WEAK else "en"
+    out: list[bool] = []
+    for word in WORD_RE.findall(line):
+        syl = word_syllables(word)
+        marks = [False] * len(syl)
+        if len(syl) == 1:
+            marks[0] = word.lower() not in _WEAK[lang]
+        elif word.lower() in _WEAK[lang]:
+            pass
+        elif lang == "fr":
+            # the last full syllable; a silent e at the end does not count
+            mute = syl[-1].lower().rstrip("s").endswith("e")
+            marks[-2 if mute else -1] = True
+        else:
+            late = syl[0].lower() in _WEAK_PREFIX[lang] or word.lower() in _LATE
+            first = 1 if late else 0
+            for i in range(first, len(syl), 2):
+                marks[i] = i == first or i < len(syl) - 1
+        out.extend(marks)
+    if out and not any(out):
+        out[-1] = True
+    return out
+
+
 # --- language detection ----------------------------------------------------
 # The singing voice needs the lyrics' LANGUAGE, not just its text: Dutch words
 # sung with English sounds cannot be understood, and the old default of "en"

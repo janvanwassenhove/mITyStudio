@@ -824,6 +824,21 @@ def op_assign_voice_profile(project: SongProject, p: dict) -> str:
     return f"assigned voice profile {profile.name!r} to track {t.name!r}"
 
 
+def op_sing_again(project: SongProject, p: dict) -> str:
+    from . import vocal_engine
+    text = str(p.get("line") or "").strip().lower()
+    section = _find_section(project, p["section"]) if p.get("section") else None
+    if not text and section is None:
+        raise OperationError("sing_again needs a line or a section")
+    ids = [ln.id for ln in project.lyrics.lines
+           if (section is None or ln.section_id == section.id)
+           and text in ln.text.lower()]
+    lines = vocal_engine.sing_again(project, ids)
+    if not lines:
+        raise OperationError("no lyric line matches")
+    return "another take on the next play: " + " / ".join(lines)
+
+
 def op_render_stems(project: SongProject, p: dict) -> str:
     # rendering is executed by the render endpoints; from chat we only flag it
     project.render_status = "render_requested"
@@ -867,6 +882,7 @@ _HANDLERS: dict[str, Callable[[SongProject, dict], str]] = {
     "finalize_ending": op_finalize_ending,
     "create_vocal_track": op_create_vocal_track,
     "assign_voice_profile": op_assign_voice_profile,
+    "sing_again": op_sing_again,
     "render_stems": op_render_stems,
     "render_mix": op_render_mix,
 }

@@ -59,6 +59,25 @@ def test_windows_claude_uses_every_settings_folder(client, home, monkeypatch):
     assert json.loads(f.read_text(encoding="utf-8")) == original
 
 
+def test_claude_moved_its_settings(client, home, monkeypatch):
+    """An entry in the folder Claude used to read is not a connection."""
+    from app.services import ai_connect
+    monkeypatch.setattr(ai_connect.sys, "platform", "win32")
+    old = home / "Roaming/Claude"
+    old.mkdir(parents=True)
+    _put(client, "claude", True)
+    assert _state(client)["claude"]["connected"]
+    new = home / "Local/Claude-Data/claude_abc"
+    new.mkdir(parents=True)
+    live = new / "claude_desktop_config.json"
+    live.write_text('{"theirs": 1}', encoding="utf-8")
+    assert not _state(client)["claude"]["connected"]
+    _put(client, "claude", True)
+    assert _state(client)["claude"]["connected"]
+    data = json.loads(live.read_text(encoding="utf-8"))
+    assert data["theirs"] == 1 and "mitystudio" in data["mcpServers"]
+
+
 def test_broken_settings_file_is_left_alone(client, home):
     d = home / ".codex"
     d.mkdir()

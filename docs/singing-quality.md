@@ -22,6 +22,23 @@ new one was chosen.
 5. **Placing**. Phrases are kept on disk by content. Changing one line sings
    one phrase again; a repeated chorus is sung once.
 
+**Sing this line again** raises `take` on the lyric line (and on the same words
+elsewhere, so a chorus stays the same). The phrase is sung from another
+starting point and only that line is replaced, with the seam in the pause
+between two lines. Because the take is part of the song, undo brings the
+earlier one back, without singing. In the chat this is `sing_again`.
+
+**Stop singing** ends the worker (`POST /api/voice/singer/stop`). The earlier
+voice stays, and playing does not start the singing again until asked.
+
+## The melody it gets
+
+`music_gen.generate_vocal_melody` writes one note per syllable. Stressed
+syllables (`lyric_text.line_stresses`, a rule of thumb per language) fall on the
+strong steps and last longer; small words slip in between or lead in; the last
+note is held. With bars to spare a long line breathes halfway. The tune depends
+on the kind of section, so a returning chorus is the same tune.
+
 The worker is a separate process in its own Python environment: it needs other
 package versions than the app, and its memory is only free once it ends.
 
@@ -49,8 +66,8 @@ ear, blind, on the same line, before replacing anything.
   nothing is sung and the app says why.
 - **The lyrics' language matters**: Dutch, English, French and German. It is
   detected from the text when nobody set it.
-- **Write for a singer**: 5 to 12 syllables per line, numbers written out, a
-  rest between lines. The chat planner is told the same.
+- **Write for a singer**: 5 to 12 syllables per line, numbers written
+  out, about two bars per line. The chat planner is told the same.
 
 ## Checking it
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { History, Mic, Pencil } from 'lucide-vue-next'
+import { History, Mic, Pencil, RotateCw } from 'lucide-vue-next'
 import { api } from '../api/client'
 import { useStudioStore } from '../stores/studio'
 import { usePlaybackStore } from '../stores/playback'
@@ -40,6 +40,26 @@ async function singLyrics() {
     singMsg.value = String(e)
   } finally {
     singing.value = false
+  }
+}
+
+/** Another take of one line; undo brings the earlier one back. */
+const againId = ref('')
+async function singAgain(lineId: string) {
+  const p = studio.project
+  if (!p || againId.value) return
+  againId.value = lineId
+  singMsg.value = ''
+  try {
+    await studio.flushSave()
+    await api.post(`/projects/${p.id}/lyrics/lines/${lineId}/sing-again`)
+    await studio.reloadCurrent()
+    playback.singNow()
+    singMsg.value = t('lyrics.againBusy')
+  } catch (e) {
+    singMsg.value = String(e)
+  } finally {
+    againId.value = ''
   }
 }
 
@@ -196,12 +216,17 @@ function seekToLine(start: number | null) {
           />
         </template>
         <template v-else>
-          <div
-            v-for="l in sec.lines" :key="l.id" class="sheet-line"
-            :class="{ active: l.id === activeLineId, clickable: l.start != null }"
-            :role="l.start != null ? 'button' : undefined" :tabindex="l.start != null ? 0 : undefined"
-            @click="seekToLine(l.start)" @keydown.enter="seekToLine(l.start)"
-          >{{ l.text }}</div>
+          <div v-for="l in sec.lines" :key="l.id" class="sheet-row">
+            <div
+              class="sheet-line"
+              :class="{ active: l.id === activeLineId, clickable: l.start != null }"
+              :role="l.start != null ? 'button' : undefined" :tabindex="l.start != null ? 0 : undefined"
+              @click="seekToLine(l.start)" @keydown.enter="seekToLine(l.start)"
+            >{{ l.text }}</div>
+            <button v-if="l.start != null" class="again" :disabled="againId !== ''"
+                    :title="t('lyrics.againTip')" :aria-label="t('lyrics.again', { line: l.text })"
+                    @click="singAgain(l.id)"><RotateCw :size="13" aria-hidden="true" /></button>
+          </div>
         </template>
       </div>
     </div>
@@ -247,6 +272,10 @@ function seekToLine(start: number | null) {
 .sheet { flex: 1; overflow-y: auto; padding: 12px 20px; columns: 2; column-gap: 40px; }
 .sheet-section { break-inside: avoid; margin-bottom: 14px; }
 .sec-name { font-size: var(--font-xs); text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent-2); margin-bottom: 4px; }
+.sheet-row { display: flex; align-items: center; gap: 4px; }
+.sheet-row .sheet-line { flex: 1; min-width: 0; }
+.again { flex: none; min-height: 24px; min-width: 24px; padding: 2px; border: none; background: transparent; color: var(--text-dim); display: inline-flex; align-items: center; justify-content: center; }
+.again:hover:not(:disabled), .again:focus-visible { color: var(--accent); background: var(--bg-elevated); }
 .sheet-line { font-size: var(--font-sm); line-height: 1.6; color: var(--text-dim); border-radius: 4px; padding: 0 6px; }
 .sheet-line.clickable { cursor: pointer; }
 .sheet-line.clickable:hover { background: var(--bg-elevated); }

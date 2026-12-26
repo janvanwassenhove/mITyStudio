@@ -121,3 +121,62 @@ test('the band plays while the voice is still being sung', async ({ page, reques
   sung()
   await expect(page.getByText('Lead: a line was not sung')).toBeVisible()
 })
+
+test('singing can be stopped, and starts again only when asked', async ({ page, request }) => {
+  const id = await newSong(request, 'Enough for now')
+  await singer(page, { installed: true, rendering: { active: true, stage: 'sing', value: 0.2 } })
+  const idle = { changed: false, vocals_pending: true, stopped: false, warnings: [], errors: [] }
+  await page.route('**/render/auto?vocals=false', (r) => r.fulfill({ json: idle }))
+  let asked = 0
+  let end = () => {}
+  await page.route('**/render/auto?vocals=true', async (r) => {
+    asked++
+    await new Promise<void>((ok) => { end = ok })
+    await r.fulfill({ json: { ...idle, stopped: true } })
+  })
+  await page.route('**/voice/singer/stop', async (r) => { end(); await r.fulfill({ json: { stopped: true } }) })
+  await openSong(page, id)
+  await page.locator('.transport .play').click()
+  await page.getByRole('button', { name: en.transport.stopSinging }).click()
+  const now = page.getByRole('button', { name: en.transport.singNow })
+  await expect(now).toBeVisible()
+  await page.locator('.transport .play').click()                     // pause
+  await page.locator('.transport .play').click()
+  await expect(page.getByRole('button', { name: en.transport.pause })).toBeEnabled()
+  await page.waitForTimeout(500)
+  expect(asked).toBe(1)
+  await now.click()
+  await expect.poll(() => asked).toBe(2)
+  await expect(page.getByRole('button', { name: en.transport.stopSinging })).toBeVisible()
+  end()
+})
+
+test('a line can be sung again, and undo brings the earlier one back', async ({ page, request }) => {
+  const id = await newSong(request, 'Once more')
+  await request.post(`/api/projects/${id}/tracks/quick-add`, { data: { track_type: 'lead_vocal', lyrics: ['sing a little song', 'and another one'] } })
+  const [first, second] = (await stored(request, id)).lyrics.lines
+  await singer(page, { installed: true })
+  let sung = 0
+  await page.route('**/render/auto?vocals=true', async (r) => {
+    sung++
+    await r.fulfill({ json: { changed: false, vocals_pending: false, stopped: false, warnings: [], errors: [] } })
+  })
+  await page.route('**/playback-manifest', async (r) => {
+    const response = await r.fetch()
+    const m = await response.json()
+    m.lyrics_alignment = [{ line_id: second.id, text: second.text, start_time: 1, end_time: 3, words: [] }]
+    await r.fulfill({ response, json: m })
+  })
+  await openSong(page, id)
+  await page.getByRole('tab', { name: en.studio.lyrics }).click()
+  // only a line that was sung can be sung again
+  await expect(page.locator('.sheet-row .again')).toHaveCount(1)
+  await page.getByRole('button', { name: en.lyrics.again.replace('{line}', second.text) }).click()
+  await expect(page.getByText(en.lyrics.againBusy)).toBeVisible()
+  await expect.poll(() => sung).toBe(1)
+  const takes = async () => (await stored(request, id)).lyrics.lines.map((l: { take: number }) => l.take)
+  expect(await takes()).toEqual([0, 1])
+  expect(first.take).toBe(0)
+  await page.getByRole('button', { name: en.transport.undo }).click()
+  await expect.poll(takes).toEqual([0, 0])
+})

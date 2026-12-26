@@ -67,6 +67,7 @@ def auto_render(project_id: str, vocals: bool = True) -> dict:
     return {"changed": before != after,
             "stems": len(project.stems),
             "vocals_pending": vocals_pending,
+            "stopped": vocals and vocals_pending,
             "warnings": job.warnings,
             "errors": job.errors}
 

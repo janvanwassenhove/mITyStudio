@@ -29,7 +29,7 @@ OperationType = Literal[
     "update_effect", "update_mix", "auto_mix", "finalize_ending",
     "glue_sections",
     "create_vocal_track",
-    "assign_voice_profile",
+    "assign_voice_profile", "sing_again",
     "render_stems", "render_mix",
 ]
 
@@ -161,6 +161,11 @@ OP_REGISTRY: dict[str, dict[str, str]] = {
         "params": "track, voice_profile_id or demo_voice (female|male)",
         "use": "who sings this track. A demo voice belongs to nobody and is "
                "always allowed; a profile is a real person who consented"},
+    "sing_again": {
+        "params": "line (its words, or part of them) and/or section",
+        "use": "the user dislikes how a line was SUNG: another take with the "
+               "same words and melody. For other words use rewrite_lyrics, "
+               "for another tune generate_melody"},
     "render_stems": {
         "params": "(none)",
         "use": "rarely needed — rendering happens automatically on play"},

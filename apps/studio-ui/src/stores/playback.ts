@@ -23,6 +23,8 @@ export const usePlaybackStore = defineStore('playback', () => {
   const preparing = ref(false)      // auto-render in progress
   const singing = ref(false)        // the singer takes minutes: never blocks playing
   const singProgress = ref(0)
+  const singingStopped = ref(false) // by the user: wait until they ask again
+  let singAfter = false             // asked for more while it was singing
   const renderWarnings = ref<string[]>([])
   const metronome = ref(false)
 
@@ -261,13 +263,13 @@ export const usePlaybackStore = defineStore('playback', () => {
         const res = await render(m.project_id, false)
         renderWarnings.value = [...(res.errors ?? []), ...(res.warnings ?? [])]
         if (res.changed && playing.value) await swapStems()
-        if (res.vocals_pending) void sing(m.project_id)
+        if (res.vocals_pending && !singingStopped.value) void sing(m.project_id)
       } catch { /* rendering unavailable — the live synth keeps playing */ }
       finally { preparing.value = false }
     }
   }
 
-  type Rendered = { changed: boolean; vocals_pending: boolean; errors: string[]; warnings: string[] }
+  type Rendered = { changed: boolean; vocals_pending: boolean; stopped?: boolean; errors: string[]; warnings: string[] }
   const render = (id: string, vocals: boolean) =>
     api.post<Rendered>(`/projects/${id}/render/auto?vocals=${vocals}`)
 
@@ -282,8 +284,10 @@ export const usePlaybackStore = defineStore('playback', () => {
 
   /** The band already plays; the voice joins as soon as it is sung. */
   async function sing(id: string) {
-    if (singing.value) return
+    singingStopped.value = false
+    if (singing.value) { singAfter = true; return }
     singing.value = true
+    singAfter = false
     singProgress.value = 0
     const watcher = window.setInterval(async () => {
       try {
@@ -295,13 +299,28 @@ export const usePlaybackStore = defineStore('playback', () => {
       const res = await render(id, true)
       if (studio.project?.id !== id) return
       renderWarnings.value = [...(res.errors ?? []), ...(res.warnings ?? [])]
+      if (res.stopped && !singAfter) singingStopped.value = true
       if (res.changed) await swapStems()
     } catch (e) {
       renderWarnings.value = [String(e)]
     } finally {
       window.clearInterval(watcher)
       singing.value = false
+      // something else was asked for meanwhile
+      if (singAfter && !singingStopped.value && studio.project?.id === id) void sing(id)
     }
+  }
+
+  /** Singing takes minutes. After stopping, playing does not start it again:
+   *  that is up to the user (singNow). */
+  async function stopSinging() {
+    singAfter = false
+    singingStopped.value = true
+    try { await api.post('/voice/singer/stop') } catch (e) { renderWarnings.value = [String(e)] }
+  }
+
+  function singNow() {
+    if (studio.project) void sing(studio.project.id)
   }
 
   /** Start WebAudio playback from the current playhead WITHOUT the
@@ -355,6 +374,7 @@ export const usePlaybackStore = defineStore('playback', () => {
   // reset when switching projects
   watch(() => studio.manifest?.project_id, () => {
     stop()
+    singingStopped.value = false
     buffers = new Map()
     stemsLoaded.value = 0
     // drop the old project's track chains so stale ids don't accumulate
@@ -364,6 +384,6 @@ export const usePlaybackStore = defineStore('playback', () => {
     trackChains = new Map()
   })
 
-  return { playing, playhead, duration, stemsLoaded, preparing, singing, singProgress, renderWarnings,
+  return { playing, playhead, duration, stemsLoaded, preparing, singing, singProgress, singingStopped, stopSinging, singNow, renderWarnings,
            metronome, play, pause, stop, seek, loadStems }
 })

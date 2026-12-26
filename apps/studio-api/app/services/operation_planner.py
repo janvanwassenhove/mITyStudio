@@ -109,8 +109,11 @@ COMPOSE LIKE A PRODUCER (use the asset data):
   voice for the lead; a second voice suits a duet or backing vocals.
   It sings Dutch, English, French and German; keep one language per song.
   Write lines a person can sing in one breath: 5-12 syllables, everyday words,
-  no digits or abbreviations (write "twintig", not "20"). Leave a rest between
-  lines. Repeat a chorus word for word: it is then sung once and reused.
+  no digits or abbreviations (write "twintig", not "20"). Give a line about
+  two bars (one at a slow tempo). generate_melody puts the stressed words on
+  the beat, holds the last note and leaves room to breathe: prefer it over
+  write_notes for vocals. Repeat a chorus word for word: it is then sung once
+  and reused. When a line was sung badly, use sing_again.
   vocal_style: sing, soft, powerful or rap. If "singing" says installed=false,
   still write lyrics and melody, and tell the user that the singing voice is
   installed from the Voices screen."""

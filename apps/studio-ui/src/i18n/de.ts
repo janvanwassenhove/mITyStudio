@@ -60,6 +60,10 @@ export default {
     timeSig: 'Taktart', ruler: 'Lineal in', rulerBars: 'Takten', rulerSeconds: 'Sekunden',
     songs: 'Songs', singing: 'singt… {pct} %',
     singingTip: 'Die Stimme kommt dazu, sobald sie gesungen ist. Du kannst weiterarbeiten und zuhören.',
+    stopSinging: 'Singen stoppen',
+    stopSingingTip: 'Das Erzeugen des Gesangs stoppen. Die vorhandene Stimme bleibt.',
+    singNow: 'Jetzt singen',
+    singNowTip: 'Du hast das Singen gestoppt. Klicke, um den Gesang doch zu erzeugen.',
   },
   ctx: {
     rename: 'Umbenennen…', renamePrompt: 'Neuer Name:', duplicate: 'Duplizieren',
@@ -225,6 +229,9 @@ export default {
     v: {
       edit: 'Bearbeitung', chat: 'Chat', restore: 'Wiederherstellung', import: 'Import',
     },
+    again: 'Diese Zeile neu singen: {line}',
+    againTip: 'Diese Zeile neu singen: gleiche Worte und Melodie, andere Aufnahme. Rückgängig bringt die vorige zurück.',
+    againBusy: 'Die Zeile wird neu gesungen. Du kannst weiter hören und arbeiten.',
   },
   settings: {
     gptContinue: 'Weiter mit ChatGPT', gptPlanTitle: 'Du nutzt dein ChatGPT-Abo',

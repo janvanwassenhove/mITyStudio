@@ -58,13 +58,16 @@ def toml_block() -> str:
 # --- where each app keeps its settings ------------------------------------
 
 def _claude_files() -> list[Path]:
-    """The Windows app may read a per-package copy instead of %APPDATA%, so
-    every folder that exists is used."""
+    """The Windows app keeps its settings in Local/Claude-Data since November
+    2026; before that in %APPDATA% or a per-package copy of it. The old folders
+    stay behind, so every folder that exists is used: connected means that all
+    of them have our entry."""
     home = Path.home()
     if sys.platform == "win32":
         roaming = Path(os.environ.get("APPDATA") or home / "AppData/Roaming")
         local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local")
-        dirs = [*sorted(local.glob("Packages/Claude_*/LocalCache/Roaming/Claude")),
+        dirs = [*sorted(local.glob("Claude-Data/claude_*")),
+                *sorted(local.glob("Packages/Claude_*/LocalCache/Roaming/Claude")),
                 roaming / "Claude"]
     elif sys.platform == "darwin":
         dirs = [home / "Library/Application Support/Claude"]

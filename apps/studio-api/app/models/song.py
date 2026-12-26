@@ -138,6 +138,7 @@ class LyricsLine(BaseModel):
     id: str = Field(default_factory=new_id)
     section_id: str = ""
     text: str
+    take: int = 0      # raised by "sing this line again"; undo brings back the old
 
 
 class LyricsVersion(BaseModel):

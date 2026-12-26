@@ -46,6 +46,26 @@ class SingerError(RuntimeError):
     """Readable reason why nothing was sung."""
 
 
+class SingerStopped(SingerError):
+    """The user asked to stop."""
+
+
+_running: subprocess.Popen | None = None
+_stop = threading.Event()
+
+
+def stop_singing() -> bool:
+    """End what is being sung now; what was sung before stays. Returns whether
+    there was anything to stop."""
+    if not _progress["active"]:
+        return False
+    _stop.set()
+    proc = _running
+    if proc is not None and proc.poll() is None:
+        proc.kill()
+    return True
+
+
 def render_progress() -> dict:
     return dict(_progress)
 
@@ -66,6 +86,11 @@ class Phrase:
     @property
     def start(self) -> float:
         return self.notes[0]["start"]
+
+    def line_starts(self) -> list[tuple[int, int]]:
+        """(index of the first note, take) of every line in it."""
+        return [(i, n["take"]) for i, n in enumerate(self.notes)
+                if "take" in n] or [(0, 0)]
 
     def relative_notes(self) -> list[dict]:
         """Notes from the phrase's own zero, one voice at a time."""
@@ -119,6 +144,9 @@ def lines_with_notes(project: SongProject, track: Track
                 chunk.append(nd)
                 used[j] = True
             if chunk:
+                # copies: the first try of consume() must not mark the notes
+                chunk = [dict(n) for n in chunk]
+                chunk[0]["take"] = line.take
                 out.append((line.text.strip(), chunk))
                 full += len(chunk) >= take * 0.6
         return out, full
@@ -181,6 +209,8 @@ def run_worker(jobs: list[dict], takes: int = 2, rounds: int = 2) -> list[str]:
         jobs = [j for j in jobs if not Path(j["out"]).exists()]
         if not jobs:
             return []
+        global _running
+        _stop.clear()
         spec = Path(td) / "jobs.json"
         spec.write_text(json.dumps({"jobs": jobs, "takes": takes,
                                     "rounds": rounds}), encoding="utf-8")
@@ -195,6 +225,9 @@ def run_worker(jobs: list[dict], takes: int = 2, rounds: int = 2) -> list[str]:
                     stdout=subprocess.PIPE, stderr=err, text=True,
                     encoding="utf-8", errors="replace",
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                _running = proc
+                if _stop.is_set():        # asked while it was starting
+                    proc.kill()
                 watchdog = threading.Timer(SILENT_FOR, proc.kill)
                 watchdog.start()
                 try:
@@ -226,7 +259,10 @@ def run_worker(jobs: list[dict], takes: int = 2, rounds: int = 2) -> list[str]:
                         proc.kill()
                     proc.stdout.close()
         finally:
+            _running = None
             _progress.update(active=False, stage="", value=0.0)
+        if _stop.is_set():
+            raise SingerStopped("singing was stopped")
         if proc.returncode != 0 or error:
             raise SingerError(error or "the singing voice stopped unexpectedly "
                               f"(details in {log_path.name})")
@@ -326,6 +362,44 @@ def _level(x: np.ndarray) -> np.ndarray:
     return x * (gain * min(1.0, 0.89 / peak))
 
 
+def _phrase_audio(wav: Path) -> np.ndarray:
+    data, rate = read_audio(wav)
+    mono = data.mean(axis=1)
+    if rate != SAMPLE_RATE:
+        mono = resample_linear(mono[:, None], rate, SAMPLE_RATE)[:, 0]
+    return _level(mono)
+
+
+def _join_takes(ph: Phrase, sung: dict[int, np.ndarray]) -> np.ndarray:
+    """Every line from the take it asks for, so that singing one line again
+    leaves its neighbours alone. The change falls where it is quietest between
+    two lines."""
+    lines = [(i, t if t in sung else next(iter(sung)))
+             for i, t in ph.line_starts()]
+    out = sung[lines[0][1]].copy()
+    fade = int(0.03 * SAMPLE_RATE)
+    now = lines[0][1]
+    t0 = ph.start - LEAD
+    for i, take in lines[1:]:
+        if take == now:
+            continue
+        old, new, now = sung[now], sung[take], take
+        size = min(len(old), len(new))
+        # a consonant comes before its note, the last one rings on after it
+        a = int((ph.notes[i - 1]["end"] - 0.05 - t0) * SAMPLE_RATE)
+        b = int((ph.notes[i]["start"] - t0) * SAMPLE_RATE)
+        a, b = max(0, min(a, b - 2 * fade)), min(b, size - fade)
+        loud = np.convolve(np.abs(old[a:b]) + np.abs(new[a:b]),
+                           np.ones(fade) / fade, "valid")
+        cut = a + int(np.argmin(loud)) if len(loud) else a
+        ramp = np.linspace(0, 1, fade, dtype=np.float32)
+        out = np.concatenate([
+            out[:cut],
+            old[cut:cut + fade] * (1 - ramp) + new[cut:cut + fade] * ramp,
+            new[cut + fade:]])
+    return out
+
+
 def sing(project: SongProject, track: Track, reference: Path,
          gender: str | None, out_path: Path) -> tuple[list[str], list[str]]:
     """Sing the whole track. Returns (log, warnings)."""
@@ -342,35 +416,39 @@ def sing(project: SongProject, track: Track, reference: Path,
     mood = MOODS.get(track.vocal_style, "")
     voice = hashlib.sha256(reference.read_bytes()).hexdigest()[:16]
 
-    placed: list[tuple[Phrase, Path]] = []
+    # a phrase with a line that had to be sung again exists in several takes
+    placed: list[tuple[Phrase, dict[int, Path]]] = []
     jobs: dict[Path, dict] = {}
     for ph in phrases:
-        job = {"lang": lang, "bpm": project.bpm, "lyrics": ph.lines,
-               "notes": ph.relative_notes(), "mood": mood, "gender": gender}
-        key = hashlib.sha256(json.dumps(
-            [SINGER_VERSION, voice, job], sort_keys=True,
-            ensure_ascii=False).encode()).hexdigest()[:24]
-        wav = _cache_dir() / f"sung_{key}.wav"
-        placed.append((ph, wav))
-        if not wav.exists():
-            jobs[wav] = {**job, "ref": str(reference), "out": str(wav)}
+        wavs: dict[int, Path] = {}
+        for take in sorted({t for _, t in ph.line_starts()}):
+            job = {"lang": lang, "bpm": project.bpm, "lyrics": ph.lines,
+                   "notes": ph.relative_notes(), "mood": mood, "gender": gender}
+            if take:
+                job["take"] = take
+            key = hashlib.sha256(json.dumps(
+                [SINGER_VERSION, voice, job], sort_keys=True,
+                ensure_ascii=False).encode()).hexdigest()[:24]
+            wav = wavs[take] = _cache_dir() / f"sung_{key}.wav"
+            if not wav.exists():
+                jobs[wav] = {**job, "ref": str(reference), "out": str(wav)}
+        placed.append((ph, wavs))
     if jobs:
         notes_log.extend(run_worker(list(jobs.values())))
-    reused = len(phrases) - len(jobs)
+    reused = max(0, len(phrases) - len(jobs))
     notes_log.insert(0, f"sang {len(jobs)} phrase(s) in {lang}, "
                         f"{reused} reused")
 
     total = max(int(project.duration_seconds() * SAMPLE_RATE), SAMPLE_RATE)
     stem = np.zeros(total, dtype=np.float32)
-    for ph, wav in placed:
-        if not wav.exists():
+    for ph, wavs in placed:
+        sung = {take: _phrase_audio(w) for take, w in wavs.items()
+                if w.exists()}
+        if len(sung) < len(wavs):
             warnings.append(f"line {ph.lines[0][:40]!r} was not sung")
+        if not sung:
             continue
-        data, rate = read_audio(wav)
-        mono = data.mean(axis=1)
-        if rate != SAMPLE_RATE:
-            mono = resample_linear(mono[:, None], rate, SAMPLE_RATE)[:, 0]
-        mono = _level(mono)
+        mono = _join_takes(ph, sung)
         at = int((ph.start - LEAD) * SAMPLE_RATE)
         if at < 0:
             mono, at = mono[-at:], 0

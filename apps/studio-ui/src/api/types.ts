@@ -75,7 +75,7 @@ export interface Section {
   description: string
 }
 
-export interface LyricsLine { id: string; section_id: string; text: string }
+export interface LyricsLine { id: string; section_id: string; text: string; take?: number }
 
 export interface SongProject {
   id: string

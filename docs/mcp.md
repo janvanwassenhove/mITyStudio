@@ -18,7 +18,9 @@ a development copy uses that copy's songs.
 
 The button adds one `mitystudio` entry to the AI app's own settings file and
 keeps a backup next to it (`*.mitystudio-backup`). Disconnect removes the
-entry. To do it by hand, run this in `apps/studio-api` with the backend's
+entry. Claude for Windows moved its settings to
+`%LOCALAPPDATA%\Claude-Data` in November 2026; a connection made before that
+shows as not connected, and pressing Connect again repairs it. To do it by hand, run this in `apps/studio-api` with the backend's
 Python: `python -m app.mcp_server --print-config`.
 
 Then ask, for example: *"Create a ska-punk song in mITyStudio about Monday

@@ -61,6 +61,10 @@ export default {
     timeSig: 'Maatsoort', ruler: 'Liniaal in', rulerBars: 'maten', rulerSeconds: 'seconden',
     songs: 'Nummers', singing: 'aan het zingen… {pct}%',
     singingTip: 'De stem komt erbij zodra ze gezongen is. Je kunt gewoon verder werken en luisteren.',
+    stopSinging: 'Stop met zingen',
+    stopSingingTip: 'Stop met het maken van de zang. De stem die er al was, blijft.',
+    singNow: 'Nu zingen',
+    singNowTip: 'Je hebt het zingen gestopt. Klik om de zang alsnog te maken.',
   },
   ctx: {
     rename: 'Hernoemen…', renamePrompt: 'Nieuwe naam:', duplicate: 'Dupliceren',
@@ -225,6 +229,9 @@ export default {
     v: {
       edit: 'bewerking', chat: 'chat', restore: 'herstel', import: 'import',
     },
+    again: 'Zing deze zin opnieuw: {line}',
+    againTip: 'Zing deze zin opnieuw: zelfde woorden en melodie, andere uitvoering. Met ongedaan maken krijg je de vorige terug.',
+    againBusy: 'De zin wordt opnieuw gezongen. Je kunt gewoon blijven spelen en werken.',
   },
   settings: {
     gptContinue: 'Doorgaan met ChatGPT', gptPlanTitle: 'Je gebruikt je ChatGPT-abonnement',

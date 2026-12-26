@@ -12,6 +12,7 @@ track's voice when one was chosen on purpose.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -24,6 +25,7 @@ from ..config import get_config
 from ..models.song import SongProject, StemRef, Track
 from . import lyric_text, singer, timing
 from .audio_io import read_audio, resample_linear, to_stereo, write_wav
+from .singer.engine import SingerStopped
 from .render.soundfont_renderer import (SAMPLE_RATE, _register_stem_asset,
                                         track_fingerprint)
 
@@ -75,12 +77,29 @@ def resolve_voice(track: Track) -> Voice:
 
 
 def vocal_fingerprint(project: SongProject, track: Track) -> str:
-    """Track state + who sings + engine version."""
+    """Track state + words + who sings + engine version."""
     v = resolve_voice(track)
     # new recordings change how someone sounds
     who = "+".join([v.profile.id, *v.profile.source_recording_ids]) \
         if v.profile is not None else v.demo
-    return f"{track_fingerprint(project, track)}:{who}:v{VOCAL_ENGINE_VERSION}"
+    words = json.dumps([project.lyrics.language, [
+        [ln.section_id, ln.text, ln.take] for ln in project.lyrics.lines]])
+    return (f"{track_fingerprint(project, track)}:"
+            f"{hashlib.sha256(words.encode()).hexdigest()[:12]}:"
+            f"{who}:v{VOCAL_ENGINE_VERSION}")
+
+
+def sing_again(project: SongProject, line_ids: list[str]) -> list[str]:
+    """Ask for another take of these lines. The same words elsewhere (a chorus)
+    follow, so that they keep sounding the same. Returns the texts."""
+    wanted = {ln.text.strip().lower() for ln in project.lyrics.lines
+              if ln.id in set(line_ids) and ln.text.strip()}
+    out: dict[str, str] = {}
+    for ln in project.lyrics.lines:
+        if ln.text.strip().lower() in wanted:
+            ln.take += 1
+            out.setdefault(ln.text.strip().lower(), ln.text.strip())
+    return list(out.values())
 
 
 def _has_takes(track: Track) -> bool:
@@ -215,6 +234,8 @@ def _mix_recorded_takes(project: SongProject, track: Track, stem_path: Path,
                 take[:] = 0
                 take[a:a + n] = sung[:n, None]
                 render_log.append(f"{track.name}: take sung by {voice.name}")
+            except SingerStopped:
+                raise
             except Exception as e:  # noqa: BLE001 - the take itself still plays
                 warnings.append(f"{track.name}: your take kept its own voice "
                                 f"({e})")
@@ -232,7 +253,7 @@ def render_vocal_stems(project: SongProject) -> dict:
     from .midi_export import _safe_name
     cfg = get_config()
     results: dict = {"rendered": [], "skipped": [], "errors": [],
-                     "warnings": [], "render_log": []}
+                     "warnings": [], "render_log": [], "stopped": False}
     tracks = [t for t in project.tracks
               if t.track_type in ("lead_vocal", "backing_vocal")]
     if not tracks:
@@ -274,6 +295,10 @@ def render_vocal_stems(project: SongProject) -> dict:
             results["render_log"].extend(
                 apply_midi_clip_fades(project, track, fresh))
             fresh.replace(out)
+        except SingerStopped:
+            fresh.unlink(missing_ok=True)
+            results["stopped"] = True
+            break
         except Exception as e:  # noqa: BLE001 - one track must not stop the rest
             log.exception("singing %s failed", track.name)
             fresh.unlink(missing_ok=True)
