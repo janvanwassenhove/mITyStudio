@@ -80,7 +80,10 @@ that strays is played once more and the better one is kept.
 
 Measured on an RTX 3050 with 8 GB, eight bars each: all twelve genres kept to
 the chords and were at most 23 ms off the beat, at the first try, in half a
-minute per 20 seconds of music plus one to two minutes of loading. A general
+minute per 20 seconds of music plus one to two minutes of loading. A song of
+2:35 took four minutes; `Dit.seconds` keeps more of the card free for a longer
+piece, without it the same song was not done after six. The limit is five
+minutes of music. A general
 sound classifier (CLAP) recognised rock and hip hop. It heard jazz in our written
 parts but mostly rock in the recording, whatever the description, which is why
 jazz does not get a band by itself. For the other genres the classifier could

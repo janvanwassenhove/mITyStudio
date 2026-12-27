@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 RATE = 44100
 BAND_VERSION = "1"        # raise to have every band play again
-MAX_SECONDS = 480         # what fits on an 8 GB card
+MAX_SECONDS = 300         # what fits on an 8 GB card
 FOLLOW = 1.0              # share of the steps in which the model has the score;
 #                           less loses the chords (docs/singing-quality.md)
 UNDER_A_VOICE = -17.0     # dB; the lead voice comes out at about -14

@@ -317,6 +317,7 @@ class Dit:
     """The 8 GB model. Blocks that do not fit on the card stay in RAM and
     visit it one at a time, so an 8 GB card is enough. The weights are mapped
     from the file, so waiting costs hardly any memory of its own."""
+    seconds = 20.0            # the longest piece it is going to play
 
     def __init__(self) -> None:
         from accelerate import init_empty_weights
@@ -363,8 +364,9 @@ class Dit:
         size = sum(h.numel() * h.element_size() for _, h in self.home[0])
         # Leave working memory free. When the card is full Windows quietly
         # moves data to system memory, and everything takes several times as
-        # long.
-        room = torch.cuda.mem_get_info()[0] - 2.3e9
+        # long. A longer piece needs more of it.
+        work = 2.3e9 + 13e6 * max(0.0, Dit.seconds - 20)
+        room = torch.cuda.mem_get_info()[0] - work
         resident = int(np.clip(room // size, 0, len(self.blocks)))
         for i, block in enumerate(self.home):
             self.streams[i] = i >= resident
@@ -629,6 +631,7 @@ def listen_to(guide: np.ndarray, played: np.ndarray) -> dict:
 def play(jobs: list[dict]) -> None:
     say("progress", stage="band", value=0.03)
     null, silence = read_band(jobs)
+    Dit.seconds = max(j["T"] for j in jobs) / 25
     todo = list(jobs)
     for r in range(2):                # one more try for what went astray
         dit = shelf.take("dit", load_dit)
@@ -772,6 +775,7 @@ def sing(jobs: list[dict], spec: dict) -> None:
     per_round = spec.get("takes", 2)
     for r in range(rounds):
         base, width = (0.10, 0.55) if r == 0 else (0.72, 0.10)
+        Dit.seconds = 20.0
         dit = shelf.take("dit", load_dit)
         say("progress", stage="sing", value=base)
         sung = []
