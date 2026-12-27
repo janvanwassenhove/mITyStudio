@@ -4,10 +4,12 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Check, Circle, TriangleAlert } from 'lucide-vue-next'
 import { api } from '../api/client'
+import { useScoreImport } from '../composables/scoreImport'
 import { useAiStore } from '../stores/ai'
 
 interface AiCheck { id: string; ok: boolean; count: number; names?: string[]; optional?: boolean; error?: string }
 const { t } = useI18n()
+const { photoNote } = useScoreImport()
 const ai = useAiStore()
 const checks = ref<AiCheck[]>([])
 const error = ref('')
@@ -28,7 +30,7 @@ const text = (c: AiCheck) => c.error
     <li v-if="ai.photo">
       <component :is="ai.photo.ready ? Check : Circle" :size="18" :class="ai.photo.ready ? 'ok' : 'off'" aria-hidden="true" />
       <span><strong>{{ t('checks.photo.name') }}</strong>
-        <span class="note">{{ ai.photo.ready ? t('checks.photo.ok', { name: ai.photo.name }) : t('checks.photo.fix') }}</span></span>
+        <span class="note">{{ photoNote() }}</span></span>
     </li>
     <li v-for="c in checks" :key="c.id">
       <component :is="c.ok ? Check : c.optional ? Circle : TriangleAlert" :size="18"

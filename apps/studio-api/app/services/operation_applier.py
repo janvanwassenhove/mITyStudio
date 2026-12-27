@@ -13,9 +13,10 @@ from typing import Callable
 
 from ..models.effect_params import EFFECT_PARAMS, known_params
 from ..models.operations import ChatOperation, OperationResult
-from ..models.song import (Clip, Effect, LyricsLine, Section, SongProject,
-                           Track, INSTRUMENT_TRACK_TYPES)
-from . import asset_repo, music_gen
+from ..models.song import (Clip, Effect, LyricsLine, Section, SectionChord,
+                           SongProject, Track, INSTRUMENT_TRACK_TYPES,
+                           midi_to_pitch_name)
+from . import asset_repo, chords, music_gen
 from .singer.styles import STYLES, style_of
 
 log = logging.getLogger(__name__)
@@ -689,8 +690,58 @@ def op_change_key(project: SongProject, p: dict) -> str:
     key = p.get("key")
     if not key:
         raise OperationError("change_key requires 'key'")
+    old, _ = music_gen.parse_key(project.key)
+    new, _ = music_gen.parse_key(str(key))
+    shift = (new - old + 6) % 12 - 6          # the shortest way there
     project.key = str(key)
-    return f"changed key to {project.key}"
+    if not shift:
+        return f"changed key to {project.key}"
+    flats = chords.uses_flats(project.key)
+    for section in project.sections:
+        for c in section.chords:
+            c.symbol = chords.transpose(c.symbol, shift, flats)
+    for track in project.tracks:
+        if track.track_type == "drums" or track.instrument_config.is_drum_kit:
+            continue
+        for clip in track.clips:
+            for n in clip.note_events:
+                n.midi_note = max(0, min(127, n.midi_note + shift))
+                n.pitch = midi_to_pitch_name(n.midi_note)
+    return f"moved the song to {project.key}"
+
+
+def op_set_chords(project: SongProject, p: dict) -> str:
+    given = p.get("chords")
+    if not isinstance(given, list):
+        raise OperationError("set_chords requires 'chords', a list")
+    ref = p.get("section")
+    sections = project.sections if str(ref).lower() in ("all", "*") \
+        else [_find_section(project, ref)]
+    bpb = project.beats_per_bar
+    harmony: list[tuple[float, str]] = []
+    for i, c in enumerate(given):
+        try:
+            symbol, beat = (str(c), i * bpb) if isinstance(c, str) \
+                else (str(c[0]), float(c[1]))
+        except (TypeError, ValueError, IndexError, KeyError):
+            raise OperationError(f"{c!r} is not a chord or [chord, beat]")
+        if chords.pitch_classes(symbol) is None:
+            raise OperationError(f"{symbol!r} is not a chord symbol")
+        harmony.append((max(0.0, beat), symbol))
+    harmony.sort(key=lambda x: x[0])
+    per_bar = all(isinstance(c, str) for c in given)
+    for s in sections:
+        length = s.length_bars * bpb
+        bars = len(harmony) * bpb
+        # four chords on an eight-bar section are played twice
+        s.chords = [SectionChord(symbol=symbol, beat=beat + k * bars)
+                    for k in range(-(-int(length) // max(int(bars), 1))
+                                   if per_bar and harmony else 1)
+                    for beat, symbol in harmony if beat + k * bars < length]
+    names = ", ".join(s.name for s in sections)
+    return (f"set the chords of {names}: "
+            + " ".join(symbol for _, symbol in harmony) if harmony
+            else f"{names}: back to the chords of the genre")
 
 
 def op_change_tempo(project: SongProject, p: dict) -> str:
@@ -734,6 +785,10 @@ def op_arrange_from_score(project: SongProject, p: dict) -> str:
     project.key = imported.key
     project.sections = imported.sections
     project.tracks = imported.tracks
+    if imported.lyrics.lines:
+        project.lyrics.lines = imported.lyrics.lines
+        project.lyrics.language = imported.lyrics.language
+    project.style = project.style or imported.style
     if asset.id not in project.source_assets:
         project.source_assets.append(asset.id)
     return (f"arranged project from {asset.filename!r} "
@@ -952,6 +1007,7 @@ _HANDLERS: dict[str, Callable[[SongProject, dict], str]] = {
     "generate_bassline": op_generate_bassline,
     "rewrite_lyrics": op_rewrite_lyrics,
     "change_key": op_change_key,
+    "set_chords": op_set_chords,
     "change_tempo": op_change_tempo,
     "import_score": op_import_score,
     "arrange_from_score": op_arrange_from_score,

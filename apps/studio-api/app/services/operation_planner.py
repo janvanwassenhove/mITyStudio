@@ -154,7 +154,9 @@ CURRENT PROJECT:
 {json.dumps({"title": project.title, "style": project.style, "bpm": project.bpm,
              "key": project.key, "time_signature": project.time_signature,
              "sections": [{"id": s.id, "name": s.name, "start_bar": s.start_bar,
-                           "length_bars": s.length_bars} for s in project.sections],
+                           "length_bars": s.length_bars,
+                           **({"chords": [[c.symbol, c.beat] for c in s.chords]}
+                              if s.chords else {})} for s in project.sections],
              "tracks": [{"id": t.id, "name": t.name, "track_type": t.track_type}
                         for t in project.tracks],
              "lyrics_lines": len(project.lyrics.lines)}, indent=1)}

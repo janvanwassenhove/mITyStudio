@@ -68,6 +68,37 @@ def line_syllables(line: str) -> list[str]:
     return out
 
 
+HELD = "_"       # a note that carries the syllable before it on
+
+
+def spelled(text: str, syllables: list[str]) -> list[int] | None:
+    """The first notes of a tune that together spell this line, as the number
+    of the word each of them sings; None when they spell something else.
+
+    Printed music divides words its own way ("ev-'ry"), and a syllable may run
+    over several notes, so counting syllables is not enough there."""
+    words = ["".join(WORD_RE.findall(w)).lower() for w in text.split()]
+    words = [(i, w.replace("'", "")) for i, w in enumerate(words)
+             if w.replace("'", "")]
+    out: list[int] = []
+    k, done = 0, ""
+    for s in syllables:
+        if s.strip() == HELD:
+            if not out:
+                return None
+            out.append(out[-1])
+            continue
+        if k == len(words):
+            break
+        done += "".join(WORD_RE.findall(s)).lower().replace("'", "")
+        if not done or not words[k][1].startswith(done):
+            return None
+        out.append(words[k][0])
+        if done == words[k][1]:
+            k, done = k + 1, ""
+    return out if out and k == len(words) else None
+
+
 def syllable_count(text: str) -> int:
     return max(1, len(line_syllables(text)))
 

@@ -83,12 +83,10 @@ def chat_route(s: LlmSettings | None = None) -> dict:
 
 
 def photo_route() -> dict:
-    """Reading a photo of a score never goes through a subscription: it needs
-    a vision API key, and picks up one from the environment by itself."""
-    from .score_vision import vision_service
-    name = vision_service()
-    return {"name": name or "", "billing": API if name else NONE,
-            "ready": name is not None,
+    """Who reads a photo or PDF of a score, and who pays for it."""
+    from .score_vision import reader_name
+    name, paid = reader_name() or ("", NONE)
+    return {"name": name, "billing": paid, "ready": bool(name),
             "problem": "" if name else "no_key"}
 
 

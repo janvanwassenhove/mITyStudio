@@ -336,9 +336,7 @@ export default {
     scanning: 'scanning…', scanResult: 'new: {new}, changed: {changed}, missing: {missing}',
     tagProgress: '{done} done, {remaining} left',
     tagged: '{n} samples analysed (tempo, key, kind)', uploading: 'uploading…',
-    uploaded: 'uploaded {name}',
-    readingScore: 'reading the score… (photos/PDFs use the vision AI, can take ~20s)',
-    songCreated: 'Song created.',
+    uploaded: 'uploaded {name}', readingScore: 'Reading the score…', songCreated: 'Song created.',
     tab: {
       score: 'Scores', soundfont: 'SoundFonts', sample: 'Samples',
       voice_recording: 'Voice Recordings',
@@ -487,11 +485,9 @@ export default {
     make: 'Make my song', starting: 'Starting…', blocked: 'The chosen AI cannot answer yet.',
     other: 'Start another way', empty: 'Empty song', emptyNote: 'Add instruments yourself',
     score: 'From sheet music', scoreNote: 'MIDI, MusicXML, Guitar Pro, PDF or photo.',
-    scoreFailed: 'This file could not be read.',
-    photoVia: 'A photo or PDF is read through the {name} API, which charges your API key.',
-    photoNone: 'A photo or PDF needs an API key; the other formats do not.',
-    bundle: 'From a project bundle', bundleNote: 'A song exported from another mITyStudio',
-    recent: 'Continue with', all: 'Show all {n}', less: 'Show less', untitled: 'New song',
+    scoreFailed: 'This file could not be read.', bundle: 'From a project bundle',
+    bundleNote: 'A song exported from another mITyStudio', recent: 'Continue with',
+    all: 'Show all {n}', less: 'Show less', untitled: 'New song',
   },
   fx: {
     name: {
@@ -585,5 +581,16 @@ export default {
     againHint: 'The same parts in another performance. This takes a few minutes.',
     laneTip: 'the recording follows the instruments below',
     notYet: 'Not played yet. Press play: the separate instruments sound until the band is ready.',
+  },
+  score: {
+    reading: '{name} is reading page {page} of {pages}. This takes a few minutes.',
+    checking: '{name} is looking again at the bars that are in doubt…',
+    building: 'Writing the song…', again: 'Something wrong? Read it again',
+    none: 'A photo or PDF needs an AI that can see: sign in with ChatGPT in Settings, or add an API key. The other formats need nothing.',
+    via: {
+      plan: '{name} reads photos and PDFs, with your own subscription.',
+      api: '{name} reads photos and PDFs. This costs money on your API key.',
+      local: '{name} reads photos and PDFs, on your own computer.',
+    },
   },
 }

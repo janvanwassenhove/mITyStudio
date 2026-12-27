@@ -348,8 +348,7 @@ export default {
     scanning: 'scannen…', scanResult: 'nieuw: {new}, gewijzigd: {changed}, ontbrekend: {missing}',
     tagProgress: '{done} klaar, {remaining} te gaan',
     tagged: '{n} samples geanalyseerd (tempo, toonsoort, soort)', uploading: 'uploaden…',
-    uploaded: '{name} geüpload',
-    readingScore: 'partituur lezen… (foto’s/PDF’s gebruiken de vision-AI, kan ~20s duren)',
+    uploaded: '{name} geüpload', readingScore: 'De partituur wordt gelezen…',
     songCreated: 'Nummer aangemaakt.',
     tab: {
       score: 'Partituren', soundfont: 'SoundFonts', sample: 'Samples',
@@ -507,12 +506,9 @@ export default {
     blocked: 'De gekozen AI kan nog niet antwoorden.', other: 'Anders beginnen',
     empty: 'Leeg nummer', emptyNote: 'Voeg zelf instrumenten toe', score: 'Van een partituur',
     scoreNote: 'MIDI, MusicXML, Guitar Pro, pdf of foto.',
-    scoreFailed: 'Dit bestand kon niet gelezen worden.',
-    photoVia: 'Een foto of pdf wordt gelezen via de {name} API, op kosten van je API-sleutel.',
-    photoNone: 'Voor een foto of pdf is een API-sleutel nodig, voor de andere formaten niet.',
-    bundle: 'Van een projectbundel', bundleNote: 'Een nummer uit een andere mITyStudio',
-    recent: 'Verder werken aan', all: 'Toon alle {n}', less: 'Toon minder',
-    untitled: 'Nieuw nummer',
+    scoreFailed: 'Dit bestand kon niet gelezen worden.', bundle: 'Van een projectbundel',
+    bundleNote: 'Een nummer uit een andere mITyStudio', recent: 'Verder werken aan',
+    all: 'Toon alle {n}', less: 'Toon minder', untitled: 'Nieuw nummer',
   },
   fx: {
     name: {
@@ -609,5 +605,16 @@ export default {
     againHint: 'Dezelfde partijen in een andere uitvoering. Dat duurt een paar minuten.',
     laneTip: 'de opname volgt de instrumenten hieronder',
     notYet: 'Nog niet ingespeeld. Druk op afspelen: je hoort de losse instrumenten tot de band klaar is.',
+  },
+  score: {
+    reading: '{name} leest bladzijde {page} van {pages}. Dit duurt enkele minuten.',
+    checking: '{name} bekijkt de maten waarover twijfel is opnieuw…',
+    building: 'Het nummer wordt geschreven…', again: 'Klopt er iets niet? Lees opnieuw',
+    none: 'Voor een foto of pdf is een AI nodig die kan kijken: meld je aan met ChatGPT bij Instellingen, of voeg een API-sleutel toe. De andere formaten hebben niets nodig.',
+    via: {
+      plan: '{name} leest foto’s en pdf’s, met je eigen abonnement.',
+      api: '{name} leest foto’s en pdf’s. Dat kost geld op je API-sleutel.',
+      local: '{name} leest foto’s en pdf’s, op je eigen computer.',
+    },
   },
 }

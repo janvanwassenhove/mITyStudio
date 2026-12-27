@@ -7,6 +7,7 @@ import { api, ApiError } from '../api/client'
 import type { Asset, ProjectSummary } from '../api/types'
 import { confirmAction } from '../composables/confirm'
 import { useMenu } from '../composables/menu'
+import { useScoreImport } from '../composables/scoreImport'
 import { useAiStore } from '../stores/ai'
 import { useGenerationStore } from '../stores/generation'
 import { useStudioStore } from '../stores/studio'
@@ -59,6 +60,7 @@ function makeEmpty() {
   void run(t('start.starting'), async () => { await studio.createProject(t('start.untitled')) })
 }
 
+const { importScore, photoNote } = useScoreImport()
 const scoreInput = ref<HTMLInputElement | null>(null)
 function fromScore(e: Event) {
   const input = e.target as HTMLInputElement
@@ -67,9 +69,7 @@ function fromScore(e: Event) {
   if (!f) return
   void run(t('assets.readingScore'), async () => {
     const asset = await api.upload<Asset>('/scores/upload', f, f.name)
-    const r = await api.post<{ project_id?: string; warnings: string[] }>(
-      `/scores/${asset.id}/import`,
-      { create_project: true, title: f.name.replace(/\.[^.]+$/, '') })
+    const r = await importScore(asset.id, f.name.replace(/\.[^.]+$/, ''), (text) => { busy.value = text })
     if (!r.project_id) throw new ApiError(422, r.warnings.join('; ') || t('start.scoreFailed'))
     await studio.refreshProjects()
     await studio.openProject(r.project_id)
@@ -135,11 +135,6 @@ async function remove(p: ProjectSummary) {
   })
 }
 
-const photoNote = computed(() => {
-  const p = ai.photo
-  if (!p) return ''
-  return p.ready ? t('start.photoVia', { name: p.name }) : t('start.photoNone')
-})
 </script>
 
 <template>
@@ -172,7 +167,7 @@ const photoNote = computed(() => {
               <span class="note">{{ t('start.emptyNote') }}</span></span></button>
           <button :disabled="!!busy" @click="scoreInput?.click()">
             <FileMusic :size="20" aria-hidden="true" /><span><strong>{{ t('start.score') }}</strong>
-              <span class="note">{{ t('start.scoreNote') }} {{ photoNote }}</span></span></button>
+              <span class="note">{{ t('start.scoreNote') }} {{ photoNote() }}</span></span></button>
           <button :disabled="!!busy" @click="bundleInput?.click()">
             <PackageOpen :size="20" aria-hidden="true" /><span><strong>{{ t('start.bundle') }}</strong>
               <span class="note">{{ t('start.bundleNote') }}</span></span></button>

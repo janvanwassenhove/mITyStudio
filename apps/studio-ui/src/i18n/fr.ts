@@ -357,8 +357,7 @@ export default {
     scanResult: 'nouveaux : {new}, modifiés : {changed}, manquants : {missing}',
     tagProgress: '{done} faits, {remaining} restants',
     tagged: '{n} samples analysés (tempo, tonalité, type)', uploading: 'téléversement…',
-    uploaded: '{name} téléversé',
-    readingScore: 'lecture de la partition… (photos/PDF utilisent l’IA de vision, ~20s)',
+    uploaded: '{name} téléversé', readingScore: 'Lecture de la partition…',
     songCreated: 'Chanson créée.',
     tab: {
       score: 'Partitions', soundfont: 'SoundFonts', sample: 'Samples',
@@ -522,12 +521,9 @@ export default {
     blocked: 'L’IA choisie ne peut pas encore répondre.', other: 'Commencer autrement',
     empty: 'Chanson vide', emptyNote: 'Ajoutez vous-même les instruments',
     score: 'À partir d’une partition', scoreNote: 'MIDI, MusicXML, Guitar Pro, PDF ou photo.',
-    scoreFailed: 'Ce fichier n’a pas pu être lu.',
-    photoVia: 'Une photo ou un PDF passe par l’API {name}, facturée sur votre clé.',
-    photoNone: 'Une photo ou un PDF demande une clé API, pas les autres formats.',
-    bundle: 'À partir d’un projet exporté', bundleNote: 'Une chanson d’un autre mITyStudio',
-    recent: 'Continuer', all: 'Afficher les {n}', less: 'Afficher moins',
-    untitled: 'Nouvelle chanson',
+    scoreFailed: 'Ce fichier n’a pas pu être lu.', bundle: 'À partir d’un projet exporté',
+    bundleNote: 'Une chanson d’un autre mITyStudio', recent: 'Continuer', all: 'Afficher les {n}',
+    less: 'Afficher moins', untitled: 'Nouvelle chanson',
   },
   fx: {
     name: {
@@ -624,5 +620,16 @@ export default {
     againHint: 'Les mêmes parties dans une autre interprétation. Cela prend quelques minutes.',
     laneTip: 'l’enregistrement suit les instruments ci-dessous',
     notYet: 'Pas encore joué. Lancez la lecture : vous entendez les instruments séparés jusqu’à ce que le groupe soit prêt.',
+  },
+  score: {
+    reading: '{name} lit la page {page} sur {pages}. Cela prend quelques minutes.',
+    checking: '{name} revoit les mesures douteuses…', building: 'Écriture du morceau…',
+    again: 'Une erreur ? Relire la partition',
+    none: 'Une photo ou un PDF demande une IA qui voit : connectez ChatGPT dans les réglages ou ajoutez une clé API. Les autres formats n’ont besoin de rien.',
+    via: {
+      plan: '{name} lit les photos et les PDF, avec votre abonnement.',
+      api: '{name} lit les photos et les PDF. Cela est facturé sur votre clé API.',
+      local: '{name} lit les photos et les PDF, sur votre ordinateur.',
+    },
   },
 }

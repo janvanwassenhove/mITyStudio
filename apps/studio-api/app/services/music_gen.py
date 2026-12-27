@@ -24,7 +24,8 @@ import math
 import random
 import re
 
-from ..models.song import Clip, NoteEvent, Section, SongProject
+from ..models.song import Clip, NoteEvent, Section, SongProject, midi_to_pitch_name
+from . import chords as chord_symbols
 from . import lyric_text
 from .genres import GenreProfile, genre_profile, profile_for
 
@@ -41,11 +42,13 @@ CRASH, RIDE, TOM_LO, TOM_MID, TOM_HI = 49, 51, 45, 47, 50
 
 
 def parse_key(key: str) -> tuple[int, bool]:
-    m = re.match(r"\s*([A-G][#b]?)\s*(minor|min|m)?", key.strip(), re.IGNORECASE)
+    """(root 0-11, is it minor) for "Ab major", "F#m", "D min"..."""
+    m = re.match(r"\s*([A-Ga-g][#b]?)\s*(.*)$", key.strip())
     if not m:
         return 0, False
     root = _NOTE_OFFSETS.get(m.group(1)[0].upper() + m.group(1)[1:], 0)
-    return root, bool(m.group(2))
+    kind = m.group(2).lower()
+    return root, kind.startswith("m") and not kind.startswith("maj")
 
 
 def scale_notes(key: str) -> list[int]:
@@ -69,6 +72,83 @@ def chord_progression(key: str, style: str, bars: int) -> list[list[int]]:
     degrees = prof.degrees_minor if minor else prof.degrees_major
     return [triad(degrees[i % len(degrees)], prof.seventh)
             for i in range(bars)]
+
+
+def known_harmony(section: Section) -> list[tuple[float, list[int], int]]:
+    """(beat, notes with the root first, bass note) for each written chord."""
+    out = []
+    for c in sorted(section.chords, key=lambda c: c.beat):
+        pcs = chord_symbols.pitch_classes(c.symbol)
+        if pcs:
+            out.append((c.beat, pcs, chord_symbols.bass_note(c.symbol)))
+    return out
+
+
+def _chord_at(harmony: list, beat: float) -> tuple[list[int], int]:
+    """The chord that sounds then; before the first one, that first one."""
+    now = harmony[0]
+    for change in harmony:
+        if change[0] > beat + 0.06:
+            break
+        now = change
+    return now[1], now[2]
+
+
+def section_chords(project: SongProject, section: Section,
+                   bass: bool = False) -> list[list[int]]:
+    """One chord per bar, root first: the written harmony when the section
+    has one, else the genre's own. For the bass a chord like C/G starts on G."""
+    harmony = known_harmony(section)
+    if not harmony:
+        return chord_progression(project.key, project.style.lower(),
+                                 section.length_bars)
+    out = []
+    for bar in range(section.length_bars):
+        pcs, low = _chord_at(harmony, bar * project.beats_per_bar)
+        out.append([low] + [p for p in pcs if p != low]
+                   if bass and low != pcs[0] else pcs)
+    return out
+
+
+def _follow_changes(project: SongProject, section: Section,
+                    notes: list[NoteEvent], bass: bool = False) -> None:
+    """The patterns think in whole bars. Where the written harmony changes
+    within a bar, move the notes from there on to the new chord, and strike
+    long notes again."""
+    harmony = known_harmony(section)
+    bpb = project.beats_per_bar
+    if not any(beat % bpb > 0.06 for beat, _, _ in harmony):
+        return
+    per_bar = section_chords(project, section, bass)
+
+    def chord(beat: float) -> list[int]:
+        pcs, low = _chord_at(harmony, beat)
+        return [low] + [p for p in pcs if p != low] \
+            if bass and low != pcs[0] else pcs
+
+    def moved(midi: int, old: list[int], new: list[int]) -> int:
+        if midi % 12 not in old:
+            return midi                  # a step towards the next chord
+        pc = new[min(old.index(midi % 12), len(new) - 1)]
+        return _nearest_octave(pc, midi)
+
+    for n in list(notes):
+        old = per_bar[min(int((n.start_beat + 0.06) // bpb), len(per_bar) - 1)]
+        written, end = n.midi_note, n.start_beat + n.duration_beats
+        n.midi_note = moved(written, old, chord(n.start_beat))
+        n.pitch = midi_to_pitch_name(n.midi_note)
+        last = n
+        for beat, _, _ in harmony:
+            if last.start_beat + 0.2 < beat < end - 0.4:
+                pitch = moved(written, old, chord(beat))
+                if pitch == last.midi_note:
+                    continue
+                last.duration_beats = round(beat - last.start_beat, 4)
+                last = NoteEvent(midi_note=pitch, start_beat=beat,
+                                 duration_beats=round(end - beat, 4),
+                                 velocity=last.velocity)
+                notes.append(last)
+    notes.sort(key=lambda n: n.start_beat)
 
 
 def _rng(project: SongProject, section: Section, salt: str) -> random.Random:
@@ -316,8 +396,7 @@ def generate_bassline(project: SongProject, section: Section) -> Clip:
     length = section.length_bars * bpb
     prof = genre_profile(project)
     energy = section.energy
-    chords = chord_progression(project.key, project.style.lower(),
-                               section.length_bars)
+    chords = section_chords(project, section, bass=True)
     rng = _rng(project, section, "bass")
     notes: list[NoteEvent] = []
 
@@ -408,6 +487,7 @@ def generate_bassline(project: SongProject, section: Section) -> Clip:
             elif rng.random() < 0.4:
                 _note(notes, root + 12, base + bpb - 0.5, 0.4, 86, rng, length)
 
+    _follow_changes(project, section, notes, bass=True)
     return Clip(section_id=section.id, clip_type="midi",
                 start_beat=section.start_bar * bpb,
                 duration_beats=length, note_events=notes)
@@ -470,8 +550,7 @@ def generate_chords(project: SongProject, section: Section,
     length = section.length_bars * bpb
     prof = genre_profile(project)
     energy = section.energy
-    chords = chord_progression(project.key, project.style.lower(),
-                               section.length_bars)
+    chords = section_chords(project, section)
     style, shift = _chord_part(prof, part)
     rng = _rng(project, section, "chords" + (part if shift else ""))
     notes: list[NoteEvent] = []
@@ -588,6 +667,7 @@ def generate_chords(project: SongProject, section: Section,
                         _note(notes, n, base + b + j * 0.008, dur,
                               88 - j * 3 + int(10 * energy), rng, length, 0.008)
 
+    _follow_changes(project, section, notes)
     return Clip(section_id=section.id, clip_type="midi",
                 start_beat=section.start_bar * bpb,
                 duration_beats=length, note_events=notes)
@@ -733,8 +813,7 @@ def generate_vocal_melody(project: SongProject, section: Section,
     bpb = project.beats_per_bar
     length = section.length_bars * bpb
     scale = scale_notes(project.key)
-    chords = chord_progression(project.key, project.style.lower(),
-                               section.length_bars)
+    chords = section_chords(project, section)
     notes: list[NoteEvent] = []
 
     lines = [(l, _syllables(l)) for l in lyrics_lines if _syllables(l)]
@@ -750,6 +829,7 @@ def generate_vocal_melody(project: SongProject, section: Section,
     step = _vocal_step(project.bpm, pace * (0.5 if rap else 1.0))
     beat_s = 60 / project.bpm
     kind = _vocal_kind(section)
+    written = known_harmony(section)
     # every scale note a melody may use, low to high
     ladder = [m for m in range(center - 7, center + 11) if m % 12 in scale]
 
@@ -809,8 +889,11 @@ def generate_vocal_melody(project: SongProject, section: Section,
             # the tune: from a chord note up to a high point past the middle,
             # and down again; the line ends open or, every second line, home
             def chord_at(beat: float) -> list[int]:
-                chord = chords[int(beat // bpb) % len(chords)]
-                return [m for m in ladder if m % 12 in {c % 12 for c in chord}]
+                chord = _chord_at(written, beat)[0] if written \
+                    else chords[int(beat // bpb) % len(chords)]
+                # a borrowed chord brings its own notes along
+                return [m for m in range(ladder[0], ladder[-1] + 1)
+                        if m % 12 in {c % 12 for c in chord}]
             begin = line_start + offset
             low = min(chord_at(begin), key=lambda m: abs(m - center))
             top = low + rng.choice([4, 5, 7]) + (0 if pi == 0 else -2)
@@ -877,8 +960,7 @@ def generate_melody(project: SongProject, section: Section,
     bpb = project.beats_per_bar
     length = section.length_bars * bpb
     scale = scale_notes(project.key)
-    chords = chord_progression(project.key, project.style.lower(),
-                               section.length_bars)
+    chords = section_chords(project, section)
     rng = _rng(project, section, "melody")
     motif = _make_motif(rng, bpb)
 

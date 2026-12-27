@@ -26,7 +26,7 @@ OperationType = Literal[
     "assign_soundfont", "assign_synth", "select_sample",
     "generate_chords", "generate_melody",
     "generate_drums", "generate_bassline", "write_notes", "rewrite_lyrics",
-    "change_key",
+    "change_key", "set_chords",
     "change_tempo", "import_score", "arrange_from_score", "add_effect",
     "update_effect", "update_mix", "auto_mix", "finalize_ending",
     "glue_sections",
@@ -117,16 +117,27 @@ OP_REGISTRY: dict[str, dict[str, str]] = {
                "crash). Stay in the song's key for pitched parts"},
     "rewrite_lyrics": {
         "params": "lines (list of strings), section?, language?", "use": ""},
-    "change_key": {"params": "key", "use": ""},
+    "change_key": {
+        "params": "key",
+        "use": "moves the whole song (notes and chords) to another key"},
+    "set_chords": {
+        "params": "section (name, id, or \"all\"), chords (one symbol per "
+                  "bar: [\"Am7\", \"D7\", \"G\"], or [symbol, beat from the "
+                  "start of the section] pairs; [] = back to the genre's own)",
+        "use": "the harmony of a section. generate_* follows it, so run those "
+               "afterwards for the parts that must play it. Sheet music that "
+               "was imported already has its chords (see the sections)"},
     "change_tempo": {
         "params": "bpm (number, or \"+10\"/\"-10\")",
         "use": "use the exact tempo the user asks for"},
     "import_score": {
         "params": "score_asset_id",
-        "use": "parse a score/PDF asset into chords, lyrics and sections"},
+        "use": "check what a score, photo or PDF holds without using it"},
     "arrange_from_score": {
         "params": "score_asset_id",
-        "use": "build tracks + sections from an imported score in one step"},
+        "use": "make the song from a score, photo or PDF: its own notes, words "
+               "and chords. Do not write those yourself, and add parts only "
+               "when asked: generate_* follows the chords of the score"},
     "add_effect": {
         "params": f"track, effect_type ({_EFFECTS}), params",
         "use": "every effect must EARN its place — reverb/delay for space on "

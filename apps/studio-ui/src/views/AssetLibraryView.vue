@@ -7,6 +7,7 @@ import { Music, RefreshCw, Tag, Upload } from 'lucide-vue-next'
 import { api } from '../api/client'
 import type { Asset } from '../api/types'
 import TabBar from '../components/TabBar.vue'
+import { useScoreImport } from '../composables/scoreImport'
 import { useAiStore } from '../stores/ai'
 import { useStudioStore } from '../stores/studio'
 
@@ -19,10 +20,11 @@ const tabs = computed(() => TABS.map((id) => ({ id, label: t(`assets.tab.${id}`)
 const router = useRouter()
 const studio = useStudioStore()
 const ai = useAiStore()
+const score = useScoreImport()
 const PHOTO = ['.jpg', '.jpeg', '.png', '.pdf']
 const photoNote = computed(() => {
-  if (tab.value !== 'score' || !PHOTO.includes(selected.value?.extension ?? '') || !ai.photo) return ''
-  return ai.photo.ready ? t('start.photoVia', { name: ai.photo.name }) : t('start.photoNone')
+  if (tab.value !== 'score' || !PHOTO.includes(selected.value?.extension ?? '')) return ''
+  return score.photoNote()
 })
 
 const tab = ref<string>('sample')
@@ -170,23 +172,27 @@ async function uploadScore(e: Event) {
 const importing = ref(false)
 const importMsg = ref('')
 const importedId = ref('')
+const importNotes = ref<string[]>([])
+const importedFrom = ref('')
 async function openImported() {
   await studio.openProject(importedId.value)
+  studio.notices = importNotes.value
   void router.push('/')
 }
-async function importScoreAsSong() {
+async function importScoreAsSong(fresh = false) {
   if (!selected.value) return
   importing.value = true
   importedId.value = ''
-  importMsg.value = t('assets.readingScore')
+  importNotes.value = []
+  importedFrom.value = selected.value.id
   try {
-    const res = await api.post<{ project_id?: string; supported: boolean; warnings: string[] }>(
-      `/scores/${selected.value.id}/import`,
-      { create_project: true, title: selected.value.filename.replace(/\.[^.]+$/, '') })
+    const res = await score.importScore(selected.value.id, selected.value.filename.replace(/\.[^.]+$/, ''),
+                                        (text) => { importMsg.value = text }, fresh)
     importedId.value = res.project_id ?? ''
     importMsg.value = res.project_id
       ? t('assets.songCreated')
       : res.warnings.join('; ')
+    if (res.project_id) importNotes.value = res.warnings
   } catch (err) {
     importMsg.value = String(err)
   } finally {
@@ -324,12 +330,16 @@ onMounted(() => { void load(); void ai.refresh() })
           </div>
 
           <template v-if="tab === 'score' && !selected.is_missing">
-            <button :disabled="importing || (!!photoNote && !ai.photo?.ready)" class="primary" @click="importScoreAsSong">
+            <button :disabled="importing || (!!photoNote && !ai.photo?.ready)" class="primary" @click="importScoreAsSong()">
               <Music class="icon" :size="15" aria-hidden="true" /> {{ importing ? t('assets.reading') : t('assets.turnIntoSong') }}</button>
             <p v-if="photoNote" class="note">{{ photoNote }}</p>
           </template>
           <p v-if="importMsg" class="note" role="status">{{ importMsg }}
             <button v-if="importedId" class="link" @click="openImported">{{ t('assets.openInStudio') }}</button></p>
+          <ul v-if="importNotes.length" class="note">
+            <li v-for="n in importNotes" :key="n">{{ n }}</li></ul>
+          <button v-if="importedId && photoNote && importedFrom === selected.id" class="link" :disabled="importing"
+                  @click="importScoreAsSong(true)">{{ t('score.again') }}</button>
           <p v-if="selected.generated_description" class="note">{{ selected.generated_description }}</p>
           <details>
             <summary>{{ t('assets.details') }}</summary>

@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -108,11 +109,22 @@ class ChatGptPlanProvider(_PlanProvider):
     def __init__(self, settings: LlmSettings) -> None:
         self.settings = settings
 
-    def _ask(self, system_prompt, turns):
+    def look(self, instructions, question, images):
+        content: list[dict] = [{"type": "input_text", "text": question}]
+        content += [{"type": "input_image", "detail": "high", "image_url":
+                     "data:image/png;base64," + base64.b64encode(i).decode()}
+                    for i in images]
+        # reading notes well takes some thought
+        return self._ask(instructions, [{"role": "user", "content": content}],
+                         effort="high")[0]
+
+    def _ask(self, system_prompt, turns, effort=""):
         # the preview rejects temperature and output limits, and requires
         # store=false with streaming
         body = {"model": self._model(), "instructions": system_prompt,
                 "input": turns, "store": False, "stream": True}
+        if effort:
+            body["reasoning"] = {"effort": effort}
         parts: list[str] = []
         try:
             with httpx.stream(

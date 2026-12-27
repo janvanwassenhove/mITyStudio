@@ -139,6 +139,11 @@ class Track(BaseModel):
     band_take: int = 0
 
 
+class SectionChord(BaseModel):
+    symbol: str                          # "Am7", "C7/G"
+    beat: float = Field(default=0.0, ge=0)   # from the start of the section
+
+
 class Section(BaseModel):
     id: str = Field(default_factory=new_id)
     name: str
@@ -146,6 +151,9 @@ class Section(BaseModel):
     length_bars: int = Field(gt=0)
     energy: float = Field(default=0.5, ge=0.0, le=1.0)
     description: str = ""
+    # the harmony, when it is known (sheet music, or asked for); empty = the
+    # progression of the genre
+    chords: list[SectionChord] = Field(default_factory=list)
 
 
 class LyricsLine(BaseModel):

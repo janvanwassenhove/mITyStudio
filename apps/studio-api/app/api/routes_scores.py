@@ -48,6 +48,16 @@ class ImportToProjectRequest(BaseModel):
     create_project: bool = False
     title: str | None = None
     style: str = ""
+    fresh: bool = False      # read a photo or PDF again
+
+
+# how far the reading of a photo or PDF is, by asset
+_progress: dict[str, dict] = {}
+
+
+@router.get("/{asset_id}/progress")
+def import_progress(asset_id: str) -> dict:
+    return _progress.get(asset_id, {"stage": ""})
 
 
 @router.post("/{asset_id}/import")
@@ -60,7 +70,13 @@ def import_score(asset_id: str, req: ImportToProjectRequest | None = None) -> di
     if asset.is_missing:
         raise HTTPException(410, "score file is missing on disk")
 
-    result: ScoreImportResult = score_import.import_score(asset)
+    def tell(stage: str, page: int = 0, pages: int = 0) -> None:
+        _progress[asset_id] = {"stage": stage, "page": page, "pages": pages}
+    try:
+        result: ScoreImportResult = score_import.import_score(
+            asset, tell, fresh=bool(req and req.fresh))
+    finally:
+        _progress.pop(asset_id, None)
     payload = result.model_dump()
 
     if req and req.create_project:

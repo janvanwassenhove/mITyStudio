@@ -40,7 +40,7 @@ money go in, an MP3 comes out. mITyStudio is the opposite:
 | 🎤 **AI singing in your voice** | Read one short text aloud (with your consent) and vocal tracks sing your lyrics in that voice, on your own computer. Choose a style (pop, rock, jazz, rap, …), autotune and a vocal sound; or start with a free demo voice. |
 | 🥁 **A band instead of MIDI** | A *live band* track plays the written parts as one real recording in the genre of the song. Mute it and the separate instruments are back. |
 | 🥁 **Playable instrument surfaces** | Smart Drums board (drag pieces, the groove writes itself), step sequencer with genre patterns, playable drum pads, chord strips and keyboard — everything auditions with the real instrument sound and drops into the song as clips. |
-| 📸 **Score & chord-sheet import** | Upload MIDI, MusicXML, Guitar Pro — or a **photo/PDF of a chord sheet**. Vision AI reads it; one click makes a full editable song. |
+| 📸 **Score & chord-sheet import** | Upload MIDI, MusicXML, Guitar Pro — or a **photo/PDF of sheet music or a chord sheet**. Your own AI (a ChatGPT subscription will do) copies the notes, words and chords, checks its work and names the bars it is unsure of; one click makes an editable song. |
 | 🎚️ **Real editing** | Split/duplicate/resize/drag clips, per-clip fades, piano roll & beat grid, per-track effects (reverb, delay, autotune, robot…), undo/redo, keyboard shortcuts, mixer with master bus. |
 | 🌍 **4 languages, end to end** | UI, chat replies, singing pronunciation and karaoke timing in English, Nederlands, Français and Deutsch. |
 | 📦 **Clean exports** | Combined WAV/MP3 mixdown, or a ZIP package with project JSON, MIDI, stems, lyrics + timing. |

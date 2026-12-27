@@ -8,7 +8,8 @@ the LLM plans against it, renderers consume it, the UI visualizes it.
 ```
 SongProject
 ├── id, title, style, bpm, key, time_signature
-├── sections[]        Section: name, start_bar, length_bars, energy, description
+├── sections[]        Section: name, start_bar, length_bars, energy, description,
+│                     chords[] (symbol, beat; empty = the genre's own)
 ├── tracks[]          Track
 │   ├── track_type    drums|bass|guitar|keys|synth|strings|brass|sample|lead_vocal|backing_vocal|fx
 │   ├── instrument_config   soundfont_asset_id, bank, program, is_drum_kit

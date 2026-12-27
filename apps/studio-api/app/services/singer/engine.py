@@ -22,7 +22,7 @@ from ...config import get_config
 from ...models.song import SongProject, Track
 from .. import timing
 from ..audio_io import read_audio, resample_linear, write_wav
-from ..lyric_text import resolve_lyrics_language, syllable_count
+from ..lyric_text import resolve_lyrics_language, spelled, syllable_count
 from . import styles
 from .takes import version_path
 from . import DEMO_VOICES, HERE, LANGUAGES, home, python_exe
@@ -147,15 +147,16 @@ def lines_with_notes(project: SongProject, track: Track
         out, full = [], 0
         used = [False] * len(notes)
         for line in lines:
-            take = syllable_count(line.text)
+            free = [j for j, nd in enumerate(notes)
+                    if not used[j] and not (
+                        use_sections and line.section_id and
+                        nd["section_id"] not in (line.section_id, ""))]
+            # the notes that spell this line, else one for every syllable
+            exact = spelled(line.text, [notes[j]["syllable"] for j in free])
+            take = syllable_count(line.text) if exact is None else len(exact)
             chunk = []
-            for j, nd in enumerate(notes):
-                if len(chunk) >= take:
-                    break
-                if used[j] or (use_sections and line.section_id and
-                               nd["section_id"] not in (line.section_id, "")):
-                    continue
-                chunk.append(nd)
+            for j in free[:take]:
+                chunk.append(notes[j])
                 used[j] = True
             if chunk:
                 # copies: the first try of consume() must not mark the notes
@@ -185,7 +186,8 @@ def _syllables_only(project: SongProject, track: Track
             out[-1][1].append(n)
         else:
             out.append(("", [n]))
-    return [(" ".join(n["syllable"] or "la" for n in notes), notes)
+    return [(" ".join(n["syllable"] or "la" for n in notes
+                      if n["syllable"] != "_") or "la", notes)
             for _, notes in out]
 
 

@@ -1,8 +1,8 @@
-"""ScoreImporter: turn score files into song material.
+"""Turn score files into songs.
 
-MIDI (.mid/.midi) is fully implemented via mido. MusicXML, Guitar Pro,
-MuseScore and PDF have documented placeholder adapters that return a clear
-"not implemented" result instead of failing silently.
+MIDI is read here, MusicXML and Guitar Pro by their own modules. A PDF or a
+photo is read by the user's AI (score_vision.py) and made into a song by
+score_song.py. MuseScore files must be exported to MIDI or MusicXML first.
 """
 from __future__ import annotations
 
@@ -38,6 +38,8 @@ class ScoreImportResult(BaseModel):
     time_signature: str | None = None
     sections: list[dict] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    # a PDF or photo: the whole song as it was read
+    song: SongProject | None = Field(default=None, exclude=True)
 
 
 # General MIDI program -> studio track type (coarse mapping)
@@ -132,7 +134,38 @@ def import_midi(path: Path, asset_id: str) -> ScoreImportResult:
 _PLACEHOLDER_FORMATS = {".mscz": "musescore"}
 
 
-def import_score(asset: Asset) -> ScoreImportResult:
+def _import_picture(path: Path, asset: Asset, tell, fresh: bool
+                    ) -> ScoreImportResult:
+    from . import score_song, score_vision
+    result = ScoreImportResult(source_asset_id=asset.id, format="vision")
+    try:
+        reading = score_vision.read_score(path, tell, fresh)
+        tell("building")
+        song, notes = score_song.build(reading, path.stem, asset_id=asset.id)
+    except score_vision.ScoreVisionError as e:
+        result.supported = False
+        result.warnings.append(str(e))
+        return result
+    result.warnings += notes
+    result.supported = bool(song.tracks)
+    result.song = song
+    result.detected_tempo, result.detected_key = song.bpm, song.key
+    result.time_signature = song.time_signature
+    result.sections = [{"name": s.name, "start_bar": s.start_bar,
+                        "length_bars": s.length_bars} for s in song.sections]
+    result.detected_tracks = [DetectedTrack(
+        name=t.name, suggested_track_type=t.track_type,
+        program=t.instrument_config.program,
+        is_drum=t.instrument_config.is_drum_kit,
+        note_count=sum(len(c.note_events) for c in t.clips))
+        for t in song.tracks]
+    return result
+
+
+def import_score(asset: Asset, tell=lambda *_a, **_k: None,
+                 fresh: bool = False) -> ScoreImportResult:
+    """`tell(stage, page=, pages=)` hears how far a slow reading is; `fresh`
+    asks the AI again instead of using what it read before."""
     path = Path(asset.original_path)
     ext = asset.extension
     if ext in (".mid", ".midi"):
@@ -144,8 +177,7 @@ def import_score(asset: Asset) -> ScoreImportResult:
         from .guitarpro_import import import_guitarpro
         return import_guitarpro(path, asset.id)
     if ext in (".pdf", ".jpg", ".jpeg", ".png"):
-        from .score_vision import import_score_vision
-        return import_score_vision(asset)
+        return _import_picture(path, asset, tell, fresh)
     fmt = _PLACEHOLDER_FORMATS.get(ext, "unknown")
     msg = {
         "musescore": "MuseScore .mscz is not parsed directly — export to MIDI "
@@ -159,6 +191,15 @@ def import_score(asset: Asset) -> ScoreImportResult:
 def project_from_import(result: ScoreImportResult, title: str,
                         style: str = "") -> SongProject:
     """Create a SongProject from an import result."""
+    if result.song is not None:
+        from . import live_band, mixing
+        song = result.song.model_copy(deep=True)
+        song.style = style or song.style
+        mixing.finalize_song(song)
+        if any(t.track_type == "drums" for t in song.tracks) \
+                and live_band.suits(song) and live_band.band_track(song) is None:
+            live_band.add(song)
+        return song
     if not result.detected_tracks:
         raise ValueError("import result contains no tracks")
     bpm = result.detected_tempo or 120.0
@@ -191,33 +232,10 @@ def project_from_import(result: ScoreImportResult, title: str,
     num = int(ts.split("/")[0])
     den = int(ts.split("/")[1])
     beats_per_bar = num * 4.0 / den
-    if result.sections:
-        # structured sections (e.g. vision import), with per-section lyrics
-        from ..models.song import LyricsLine
-        for s in result.sections:
-            section = Section(name=s.get("name", "Section"),
-                              start_bar=int(s.get("start_bar", 0)),
-                              length_bars=max(int(s.get("length_bars", 4)), 1))
-            project.sections.append(section)
-            for line in s.get("lyrics", []):
-                project.lyrics.lines.append(
-                    LyricsLine(section_id=section.id, text=str(line)))
-    else:
-        total_bars = max(int(max_beat // beats_per_bar)
-                         + (1 if max_beat % beats_per_bar else 0), 1)
-        project.sections = [Section(name="Imported", start_bar=0,
-                                    length_bars=total_bars,
-                                    description=f"imported from asset {result.source_asset_id}")]
+    total_bars = max(int(max_beat // beats_per_bar)
+                     + (1 if max_beat % beats_per_bar else 0), 1)
+    project.sections = [Section(name="Imported", start_bar=0,
+                                length_bars=total_bars,
+                                description=f"imported from asset {result.source_asset_id}")]
     project.tracks = tracks
-    # sections that carry lyrics get a singing lead vocal automatically
-    lyric_sections = [s for s in project.sections
-                      if any(l.section_id == s.id for l in project.lyrics.lines)]
-    if lyric_sections:
-        from . import music_gen
-        vocal = Track(name="Lead Vocal", track_type="lead_vocal")
-        for s in lyric_sections:
-            lines = [l.text for l in project.lyrics.lines
-                     if l.section_id == s.id]
-            vocal.clips.append(music_gen.generate_melody(project, s, lines))
-        project.tracks.append(vocal)
     return project

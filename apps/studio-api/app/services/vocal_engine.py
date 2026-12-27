@@ -212,7 +212,8 @@ def build_lyrics_alignment(project: SongProject, track: Track) -> list[dict]:
             start = timing.beats_to_seconds(project, clip.start_beat + n.start_beat)
             end = start + timing.beats_to_seconds(project, n.duration_beats)
             notes.append({"id": n.id, "start": start, "end": end,
-                          "section_id": clip.section_id})
+                          "section_id": clip.section_id,
+                          "syllable": n.lyric_syllable.strip(" -")})
     notes.sort(key=lambda x: x["start"])
 
     note_i = 0
@@ -228,7 +229,16 @@ def build_lyrics_alignment(project: SongProject, track: Track) -> list[dict]:
         words: list[dict] = []
         if line_notes_available:
             k = 0
+            exact = lyric_text.spelled(
+                line.text, [x["syllable"] for x in line_notes_available])
+            if exact is not None:
+                words_spec = [(word, exact.count(i))
+                              for i, (word, _) in enumerate(words_spec)]
             for word, syl_count in words_spec:
+                if not syl_count:       # a dash by itself is not sung
+                    if words:
+                        words.append({**words[-1], "word": word})
+                    continue
                 chunk = line_notes_available[k:k + syl_count]
                 if not chunk:
                     break

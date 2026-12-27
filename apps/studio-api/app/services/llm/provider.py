@@ -6,6 +6,7 @@ Providers never touch files or audio.
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
@@ -52,6 +53,11 @@ class LlmProvider(ABC):
     @abstractmethod
     def plan(self, system_prompt: str, user_message: str) -> dict:
         """Returns {"reply": str, "operations": [dict, ...]}."""
+
+    def look(self, instructions: str, question: str,
+             images: list[bytes]) -> str:
+        """Answer a question about pictures (PNG), as plain text."""
+        raise LlmProviderError("this AI cannot look at pictures")
 
     @abstractmethod
     def test_connection(self) -> tuple[bool, str]:
@@ -115,6 +121,26 @@ class AnthropicProvider(LlmProvider):
         text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
         return _extract_json(text)
 
+    def look(self, instructions, question, images):
+        content: list[dict] = [
+            {"type": "image", "source": {
+                "type": "base64", "media_type": "image/png",
+                "data": base64.b64encode(i).decode()}} for i in images]
+        content.append({"type": "text", "text": question})
+        try:
+            with self._client().messages.stream(
+                    model=self.settings.model, max_tokens=32000,
+                    system=instructions,
+                    messages=[{"role": "user", "content": content}],
+            ) as stream:
+                resp = stream.get_final_message()
+        except LlmProviderError:
+            raise
+        except Exception as e:
+            raise LlmProviderError(f"LLM request failed: {e}") from e
+        return "".join(b.text for b in resp.content
+                       if getattr(b, "type", "") == "text")
+
     def test_connection(self) -> tuple[bool, str]:
         try:
             client = self._client()
@@ -156,6 +182,16 @@ class OpenAIProvider(LlmProvider):
                 raise LlmProviderError(
                     "no API key configured (Settings → LLM, or OPENAI_API_KEY)")
         return OpenAI(api_key=key, base_url=base_url)
+
+    def look(self, instructions, question, images):
+        content: list[dict] = [{"type": "text", "text": question}]
+        content += [{"type": "image_url", "image_url": {
+            "url": "data:image/png;base64," + base64.b64encode(i).decode(),
+            "detail": "high"}} for i in images]
+        resp = self._create(self._client(), [
+            {"role": "system", "content": instructions},
+            {"role": "user", "content": content}], 16000, want_json=False)
+        return resp.choices[0].message.content or ""
 
     def _model(self) -> str:
         model = self.settings.model.strip()

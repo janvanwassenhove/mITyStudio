@@ -49,7 +49,9 @@ apps to offer Claude plan usage to others without approval, so this is only
 for the owner of the computer and must stay off in releases. To turn it on for
 yourself, add `"claude_code_personal": true` to `local_settings.json`.
 
-Reading a photo of a score still needs an API key.
+**Photos and PDFs of sheet music** are read by the AI you chose for the chat,
+or by your ChatGPT plan when you are signed in; an API key is only used when
+there is neither. See [assets.md](assets.md).
 
 ## Which AI is answering?
 

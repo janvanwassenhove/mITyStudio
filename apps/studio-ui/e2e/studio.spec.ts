@@ -28,6 +28,26 @@ test('chat says which AI answers and changes the song', async ({ page, request }
   await expect(page.locator('.bpm-num')).toHaveText('120')
 })
 
+test('a photo of a score becomes a song and says what is in doubt', async ({ page, request }) => {
+  const id = await newSong(request, 'Paper Boats')
+  let done = false
+  await page.route('**/api/settings/ai-status', (r) => r.fulfill({ json: {
+    chat: { name: '', billing: 'none', ready: true, problem: '' },
+    photo: { name: 'ChatGPT', billing: 'plan', ready: true, problem: '' } } }))
+  await page.route('**/api/scores/*/progress', (r) => r.fulfill({ json: { stage: 'reading', page: 1, pages: 2 } }))
+  await page.route('**/api/scores/*/import', async (r) => {
+    while (!done) await new Promise((ok) => setTimeout(ok, 50))
+    await r.fulfill({ json: { project_id: id, warnings: ['check these bars against the paper: 4'] } })
+  })
+  await page.goto('/?lang=en')
+  await expect(page.getByText(en.score.via.plan.replace('{name}', 'ChatGPT'))).toBeVisible()
+  await page.locator('input[accept*=".pdf"]').setInputFiles(
+    { name: 'sheet.png', mimeType: 'image/png', buffer: Buffer.from('not a real picture') })
+  await expect(page.getByRole('status').filter({ hasText: 'ChatGPT is reading page 1 of 2' })).toBeVisible()
+  done = true
+  await expect(page.getByText('check these bars against the paper: 4')).toBeVisible()
+})
+
 test('dragging the tempo is saved', async ({ page, request }) => {
   const id = await newSong(request, 'Drag')
   await openSong(page, id)

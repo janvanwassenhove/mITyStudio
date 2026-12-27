@@ -350,8 +350,7 @@ export default {
     scanning: 'scanne…', scanResult: 'neu: {new}, geändert: {changed}, fehlend: {missing}',
     tagProgress: '{done} fertig, {remaining} übrig',
     tagged: '{n} Samples analysiert (Tempo, Tonart, Art)', uploading: 'lade hoch…',
-    uploaded: '{name} hochgeladen',
-    readingScore: 'lese die Noten… (Fotos/PDFs nutzen die Vision-KI, dauert ~20s)',
+    uploaded: '{name} hochgeladen', readingScore: 'Die Noten werden gelesen…',
     songCreated: 'Song erstellt.',
     tab: {
       score: 'Noten', soundfont: 'SoundFonts', sample: 'Samples',
@@ -513,12 +512,9 @@ export default {
     blocked: 'Die gewählte KI kann noch nicht antworten.', other: 'Anders beginnen',
     empty: 'Leerer Song', emptyNote: 'Füge selbst Instrumente hinzu', score: 'Aus Noten',
     scoreNote: 'MIDI, MusicXML, Guitar Pro, PDF oder Foto.',
-    scoreFailed: 'Diese Datei konnte nicht gelesen werden.',
-    photoVia: 'Ein Foto oder PDF wird über die {name} API gelesen, auf Kosten deines Schlüssels.',
-    photoNone: 'Foto oder PDF braucht einen API-Schlüssel, die anderen Formate nicht.',
-    bundle: 'Aus einem Projektpaket', bundleNote: 'Ein Song aus einem anderen mITyStudio',
-    recent: 'Weiterarbeiten an', all: 'Alle {n} anzeigen', less: 'Weniger anzeigen',
-    untitled: 'Neuer Song',
+    scoreFailed: 'Diese Datei konnte nicht gelesen werden.', bundle: 'Aus einem Projektpaket',
+    bundleNote: 'Ein Song aus einem anderen mITyStudio', recent: 'Weiterarbeiten an',
+    all: 'Alle {n} anzeigen', less: 'Weniger anzeigen', untitled: 'Neuer Song',
   },
   fx: {
     name: {
@@ -614,5 +610,16 @@ export default {
     againHint: 'Dieselben Parts in einer anderen Aufnahme. Das dauert ein paar Minuten.',
     laneTip: 'die Aufnahme folgt den Instrumenten darunter',
     notYet: 'Noch nicht eingespielt. Drücke auf Abspielen: Du hörst die einzelnen Instrumente, bis die Band fertig ist.',
+  },
+  score: {
+    reading: '{name} liest Seite {page} von {pages}. Das dauert ein paar Minuten.',
+    checking: '{name} sieht sich zweifelhafte Takte noch einmal an…',
+    building: 'Der Song wird geschrieben…', again: 'Stimmt etwas nicht? Noch einmal lesen',
+    none: 'Ein Foto oder PDF braucht eine KI, die sehen kann: Melde dich in den Einstellungen mit ChatGPT an oder füge einen API-Schlüssel hinzu. Die anderen Formate brauchen nichts.',
+    via: {
+      plan: '{name} liest Fotos und PDFs, mit deinem eigenen Abo.',
+      api: '{name} liest Fotos und PDFs. Das kostet Geld über deinen API-Schlüssel.',
+      local: '{name} liest Fotos und PDFs, auf deinem eigenen Computer.',
+    },
   },
 }
