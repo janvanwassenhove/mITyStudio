@@ -468,7 +468,8 @@ def _generate(project: SongProject, p: dict, kind: str,
                       track_type=default_track_type)
         track.instrument_config.is_drum_kit = default_track_type == "drums"
         project.tracks.append(track)
-    clip = gen(project, section)
+    clip = gen(project, section, track.track_type) \
+        if gen is music_gen.generate_chords else gen(project, section)
     # replace an existing generated clip for the same section
     track.clips = [c for c in track.clips if c.section_id != section.id]
     track.clips.append(clip)

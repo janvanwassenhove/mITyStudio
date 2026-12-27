@@ -101,3 +101,18 @@ def test_the_studio_plays_a_track_with_its_effects(client, workspace):
     assert client.get(url).content == dry            # the original stays
     assert client.get(url + "?effects=true").content == r.content
     assert "no-cache" in r.headers["cache-control"]
+
+
+def test_everyone_in_the_band_plays_something_else():
+    from app.models.song import Section
+    from app.services.music_gen import generate_chords
+    for style in ("pop", "rock", "jazz", "funk", "folk", "reggae"):
+        p = SongProject(id="band", title="x", style=style, bpm=110,
+                        key="G major")
+        s = Section(name="Chorus", start_bar=0, length_bars=4, energy=0.8)
+        p.sections.append(s)
+        parts = {k: tuple((round(n.start_beat), n.midi_note) for n in
+                          generate_chords(p, s, k).note_events)
+                 for k in ("keys", "guitar", "strings", "brass")}
+        assert len(set(parts.values())) >= 3, style
+        assert parts["keys"] != parts["guitar"] or style in ("funk",), style

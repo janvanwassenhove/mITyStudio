@@ -55,14 +55,17 @@ def plays_in_section(track_type: str, section: Section,
 
 
 def _generator_for(track_type: str):
+    from functools import partial
+
     from . import music_gen
+    chords = partial(music_gen.generate_chords, part=track_type)
     return {
         "drums": music_gen.generate_drums,
         "bass": music_gen.generate_bassline,
-        "guitar": music_gen.generate_chords,
-        "keys": music_gen.generate_chords,
-        "strings": music_gen.generate_chords,
-        "brass": music_gen.generate_chords,
+        "guitar": chords,
+        "keys": chords,
+        "strings": chords,
+        "brass": chords,
         "synth": music_gen.generate_melody,
         "fx": music_gen.generate_melody,
     }.get(track_type)

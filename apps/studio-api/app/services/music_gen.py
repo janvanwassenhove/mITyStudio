@@ -434,20 +434,41 @@ def _voice_chord(pcs: list[int], prev: list[int] | None,
     return best or [center]
 
 
-def generate_chords(project: SongProject, section: Section) -> Clip:
+def _chord_part(prof: GenreProfile, part: str) -> tuple[str, int]:
+    """How this instrument plays the chords, and how much higher or lower.
+    A band in which everyone plays the same notes sounds like one keyboard."""
+    style = prof.chord_style
+    if part == "strings":
+        return "pad", 7
+    if part == "brass":
+        return "stab", 5
+    if part == "guitar" and style in ("keys", "pad"):
+        return ("quarters" if prof.groove == "swing" else "strum"), -5
+    if part in ("keys", "synth") and style == "power":
+        return "keys", 0
+    if part == "keys" and style in ("strum", "skank"):
+        return "keys", 0
+    return style, 0
+
+
+def generate_chords(project: SongProject, section: Section,
+                    part: str = "") -> Clip:
+    """`part` is the kind of instrument (track type); each gets its own role
+    in the band."""
     bpb = project.beats_per_bar
     length = section.length_bars * bpb
     prof = genre_profile(project)
     energy = section.energy
     chords = chord_progression(project.key, project.style.lower(),
                                section.length_bars)
-    rng = _rng(project, section, "chords")
+    style, shift = _chord_part(prof, part)
+    rng = _rng(project, section, "chords" + (part if shift else ""))
     notes: list[NoteEvent] = []
     prev_voicing: list[int] | None = None
 
     for bar, chord in enumerate(chords):
         base = bar * bpb
-        if prof.chord_style == "power":
+        if style == "power":
             # power chords, palm-mute feel: root+5th+octave, driving 8ths
             root = _nearest_octave(chord[0], 45)
             stack = [root, root + 7, root + 12]
@@ -458,9 +479,9 @@ def generate_chords(project: SongProject, section: Section) -> Clip:
                 for j, n in enumerate(stack):
                     _note(notes, n, base + b + j * 0.006, dur, accent - j * 4,
                           rng, length, 0.006)
-        elif prof.chord_style == "strum":
+        elif style == "strum":
             # folk strum pattern D _ D U _ U D U with up-strums lighter
-            voiced = _voice_chord(chord, prev_voicing, center=55)
+            voiced = _voice_chord(chord, prev_voicing, center=55 + shift)
             prev_voicing = voiced
             pattern = [(0.0, True), (1.0, True), (1.5, False), (2.5, False),
                        (3.0, True), (3.5, False)]
@@ -472,17 +493,17 @@ def generate_chords(project: SongProject, section: Section) -> Clip:
                     _note(notes, n, base + b + j * 0.012,
                           0.9 if down else 0.5, (96 if down else 78) - j * 3,
                           rng, length, 0.004)
-        elif prof.chord_style == "skank":
+        elif style == "skank":
             # reggae skank: short chord stabs on every offbeat
-            voiced = _voice_chord(chord, prev_voicing, center=64)
+            voiced = _voice_chord(chord, prev_voicing, center=64 + shift)
             prev_voicing = voiced
             for b in range(int(bpb)):
                 for j, n in enumerate(voiced):
                     _note(notes, n, base + b + 0.5 + j * 0.006, 0.22,
                           94 - j * 3 + int(8 * energy), rng, length, 0.006)
-        elif prof.chord_style == "stab":
+        elif style == "stab":
             # funk stabs: tight 16th hits leaving space for the rhythm section
-            voiced = _voice_chord(chord, prev_voicing, center=64)
+            voiced = _voice_chord(chord, prev_voicing, center=64 + shift)
             prev_voicing = voiced
             stabs = [0.0, 1.75, 2.5]
             if energy > 0.6 and rng.random() < 0.5:
@@ -493,9 +514,9 @@ def generate_chords(project: SongProject, section: Section) -> Clip:
                 for j, n in enumerate(voiced):
                     _note(notes, n, base + b + j * 0.005, 0.18,
                           102 - j * 3, rng, length, 0.005)
-        elif prof.chord_style == "comp":
+        elif style == "comp":
             # bossa comp: syncopated short chords (guitar-style comping)
-            voiced = _voice_chord(chord, prev_voicing, center=60)
+            voiced = _voice_chord(chord, prev_voicing, center=60 + shift)
             prev_voicing = voiced
             pattern = [(0.0, 0.9), (1.5, 0.4), (2.0, 0.9), (3.5, 0.4)]
             for b, dur in pattern:
@@ -504,16 +525,25 @@ def generate_chords(project: SongProject, section: Section) -> Clip:
                 for j, n in enumerate(voiced):
                     _note(notes, n, base + b + j * 0.008, dur,
                           84 - j * 3 + int(10 * energy), rng, length, 0.008)
-        elif prof.chord_style == "pad":
+        elif style == "quarters":
+            # swing guitar: a short, soft chord on every beat, 2 and 4 louder
+            voiced = _voice_chord(chord, prev_voicing, center=60 + shift)
+            prev_voicing = voiced
+            for b in range(int(bpb)):
+                for j, n in enumerate(voiced):
+                    _note(notes, n, base + b + j * 0.01, 0.55,
+                          (72 if b % 2 else 62) - j * 2 + int(8 * energy),
+                          rng, length, 0.008)
+        elif style == "pad":
             # sustained pad: one soft voicing per bar, slow-attack friendly
-            voiced = _voice_chord(chord, prev_voicing, center=62)
+            voiced = _voice_chord(chord, prev_voicing, center=62 + shift)
             prev_voicing = voiced
             for j, n in enumerate(voiced):
                 _note(notes, n, base + j * 0.01, bpb * 0.98,
                       68 - j * 2 + int(18 * energy), rng, length, 0.01)
         else:
             # keys: voice-led sustained chords; arpeggiate at low energy
-            voiced = _voice_chord(chord, prev_voicing, center=62)
+            voiced = _voice_chord(chord, prev_voicing, center=62 + shift)
             prev_voicing = voiced
             if energy < 0.4:
                 arp = voiced + [voiced[1]]
