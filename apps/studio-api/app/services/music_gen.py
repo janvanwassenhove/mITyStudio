@@ -167,17 +167,17 @@ def generate_drums(project: SongProject, section: Section) -> Clip:
             # ride swing pattern, cross-stick on 2 & 4, feathered kick
             # "ding, ding-a-ding": the skip note comes after 2 and 4 only
             for b in range(int(bpb)):
-                hit(RIDE, base + b, 92 if b % 2 else 80)
+                hit(RIDE, base + b, 76 if b % 2 else 66)
                 if b % 2:
-                    hit(RIDE, base + sw(b + 0.5), 62)
-                    hit(HAT_PEDAL, base + b, 72)
+                    hit(RIDE, base + sw(b + 0.5), 52)
+                    hit(HAT_PEDAL, base + b, 62)
                 hit(KICK, base + b, 34)
             if energy <= 0.6:
                 hit(RIM, base + bpb - 1, 66)
             else:       # the snare talks back, never twice the same
                 for b in (0.5, 1.5, 2.5, 3.5):
                     if b < bpb and rng.random() < 0.28:
-                        hit(SNARE, base + sw(b), rng.randint(44, 74), 0.1)
+                        hit(SNARE, base + sw(b), rng.randint(38, 64), 0.1)
                 if rng.random() < 0.25:
                     hit(KICK, base + sw(3.5 if bpb >= 4 else 1.5), 84)
         elif groove == "bossa":
