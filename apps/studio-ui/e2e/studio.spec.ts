@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { en, newSong, openSong, stored } from './helpers'
 
+// a request may still be on its way when a test is done: that is no failure
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('from an idea to a song', async ({ page }) => {
   test.setTimeout(180_000)
   await page.goto('/?lang=en')

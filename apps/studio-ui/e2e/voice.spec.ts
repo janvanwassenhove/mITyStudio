@@ -32,6 +32,9 @@ const singer = (page: Page, more: object) => page.route('**/api/voice/singer/sta
   installed: false, supported: true, installing: false, step: '', progress: 0, error: '', needed_gb: 25.5,
   min_vram_gb: 7.5, card: { name: 'Test card', vram_gb: 8 }, rendering: { active: false, stage: '', value: 0 }, ...more } }))
 
+// a request may still be on its way when a test is done: that is no failure
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('a voice is made by reading one text, only with consent', async ({ page, request }) => {
   await singer(page, {})
   await page.goto('/voices?lang=en')

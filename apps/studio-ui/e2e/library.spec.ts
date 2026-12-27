@@ -23,6 +23,9 @@ const known = async (request: APIRequestContext, filename: string) =>
     .find((s) => s.filename === filename)
 const toLibrary = (page: Page) => page.locator('.topnav a[href="/assets"]').click()
 
+// a request may still be on its way when a test is done: that is no failure
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('your own files are added, named, heard, and put in the song at its tempo', async ({ page, request }) => {
   const id = await newSong(request, 'With samples')
   await openSong(page, id)
