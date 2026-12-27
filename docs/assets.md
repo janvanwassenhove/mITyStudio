@@ -23,10 +23,13 @@ asset in the workspace. **Original files are never modified, moved or renamed.**
 - **New files** are registered with a UUID, file facts and a content hash
   (sha256 of size + first/last 64 KB — fast on multi-GB libraries, reliably
   detects audio content changes).
-- **Changed files** (hash mismatch) get refreshed facts and
-  `analysis_status=pending`; the asset id and all user metadata are preserved.
+- **Unchanged files** (same size and date) are not read again, so a scan of
+  thousands of files takes a moment. The library scans whenever it is opened.
+- **Changed files** (hash mismatch) get refreshed facts; the asset id and all user metadata are preserved.
 - **Missing files** are flagged `is_missing=true`; metadata is never deleted.
   If the file returns, the flag clears and identity is preserved.
+- **New and changed samples** are then listened to in the background (tempo,
+  key, kind). `to_analyse` in the answer says how many are left.
 - User metadata (`tags`, `user_description`, `license_notes`) always survives
   rescans.
 
@@ -38,10 +41,23 @@ asset in the workspace. **Original files are never modified, moved or renamed.**
 | `GET /api/assets/scores` / `soundfonts` / `samples` / `voice-recordings` | list by type |
 | `GET /api/assets/{id}` | single asset |
 | `GET /api/assets/{id}/file` | serve original file (preview/download) |
-| `POST /api/assets/rescan` | scan folders |
+| `POST /api/assets/rescan` | scan folders, then analyse new samples in the background |
+| `POST /api/assets/upload` | add a sample or SoundFont (keeps its name, never twice) |
+| `GET /api/assets/samples/browse` | every sample in one light list: title, kind, bpm, key, length |
+| `GET /api/assets/instruments` | every playable sound, by kind |
 | `PATCH /api/assets/{id}/metadata` | edit tags / description / license notes |
 | `POST /api/assets/{id}/analyse` | run sample analysis (Phase 8) |
 | `GET /api/assets/search` | search by text/tags/bpm/key/type (Phase 8) |
+
+## Samples in a song
+
+- What a file name says about tempo, key and kind (`services/sample_names.py`)
+  goes before what was measured. A measured tempo only counts when it makes the
+  sample a whole number of bars.
+- A loop **follows the song's tempo**: `Clip.source_bpm` holds its own tempo and
+  the renderer stretches it without changing the pitch. Half and double time
+  count as the same tempo. "Suits my song" and the AI stay within 10%.
+- One-shots are never stretched.
 
 ## Sheet music from a PDF, scan or photo
 
@@ -72,10 +88,9 @@ Not read: grace notes, dynamics, articulation, ornaments. At most 12 pages.
 
 ## Adding assets
 
-Drop files into `scores/`, `soundfonts/`, `samples/` or `voices/recordings/`
-and hit **Rescan** in the Asset Library UI (or call the endpoint). Uploads and
-live recordings (Phase 15) are saved to `voices/recordings/` and registered
-automatically.
+Use **Add files** in the library or drop them on it. Files put in `scores/`,
+`soundfonts/` or `samples/` by hand show up when the library is opened. Voice
+recordings belong to the Voices screen and live in `voices/recordings/`.
 
 ## Legacy note
 

@@ -65,6 +65,23 @@ async def upload_recording(file: UploadFile = File(...),
     return asset
 
 
+@router.get("/recordings")
+def list_recordings() -> list[dict]:
+    """The recordings, how long they are and which voices are made of them."""
+    return voice_profiles.recordings()
+
+
+@router.delete("/recordings/{asset_id}")
+def delete_recording(asset_id: str) -> dict:
+    """Erase a recording. One that a voice is made of stays."""
+    used = voice_profiles.used_by(asset_id)
+    if used:
+        raise HTTPException(409, f"used by {', '.join(used)}")
+    if not voice_profiles.delete_recording(asset_id):
+        raise HTTPException(404, "voice recording not found")
+    return {"deleted": asset_id}
+
+
 # --------------------------------------------------------------------------
 # the singing voice, and checking a recording
 # --------------------------------------------------------------------------
@@ -231,6 +248,11 @@ def update_profile_notes(profile_id: str, body: dict) -> VoiceProfile:
     p = voice_profiles.get_profile(profile_id)
     if p is None:
         raise HTTPException(404, "voice profile not found")
+    if "name" in body:
+        name = str(body["name"]).strip()[:80]
+        if not name:
+            raise HTTPException(422, "a voice needs a name")
+        p.name = name
     for field in ("usage_restrictions", "language_notes", "vocal_range",
                   "performer_alias", "status"):
         if field in body:

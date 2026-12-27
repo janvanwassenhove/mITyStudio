@@ -29,3 +29,18 @@ export function isActivePreset(track: Track, p: CatalogPreset): boolean {
   if (cfg.synth_patch || p.synth_patch) return (cfg.synth_patch ?? '') === (p.synth_patch ?? '')
   return cfg.soundfont_asset_id === p.asset_id && cfg.bank === p.bank && cfg.program === p.program
 }
+
+/** Text key for a category name from the backend: "Sax & Winds" → cat.sax_winds. */
+export const catKey = (category: string) =>
+  'cat.' + category.toLowerCase().replace(/[^a-z]+/g, '_')
+
+/** What a new track with this kind of sound is, and whether the studio can
+ *  write a part that suits it. */
+export function trackTypeFor(category: string): { type: string; write: boolean } {
+  const type: Record<string, string> = {
+    'Piano & Keys': 'keys', Organ: 'keys', Guitar: 'guitar', Bass: 'bass', Strings: 'strings',
+    Brass: 'brass', 'Sax & Winds': 'brass', 'Voice & Choir': 'strings', 'Synth Lead': 'synth',
+    'Synth Pad': 'synth', 'Drum Kits': 'drums',
+  }
+  return { type: type[category] ?? 'synth', write: category in type }
+}

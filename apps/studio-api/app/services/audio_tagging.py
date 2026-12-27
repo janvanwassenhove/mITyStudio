@@ -12,7 +12,11 @@ already installed when present) hears the audio itself. One model provides:
 This is the modern successor to YAMNet-class tagging: YAMNet's 521 AudioSet
 event classes (2019, TensorFlow) are generic environmental sounds; CLAP is
 music-caption trained, vocabulary-free, and does retrieval embeddings with
-the same weights. ~600 MB, cached by HF hub, GPU-accelerated, lazy-loaded.
+the same weights. ~600 MB, GPU-accelerated, lazy-loaded.
+
+Samples are analysed without anyone asking, so this never goes online: the
+model is used when it is already on this computer (once, by hand:
+`hf download laion/clap-htsat-unfused`).
 
 Everything degrades gracefully: no model / no GPU / disabled via
 MITY_DISABLE_AUDIO_TAGGING=1 → analysis simply omits content tags.
@@ -93,10 +97,10 @@ def _get_clap():
         import torch
         from transformers import ClapModel, ClapProcessor
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        log.info("loading CLAP (%s) on %s — first run downloads ~600 MB…",
-                 _MODEL_ID, device)
-        _model = ClapModel.from_pretrained(_MODEL_ID).to(device).eval()
-        _processor = ClapProcessor.from_pretrained(_MODEL_ID)
+        log.info("loading CLAP (%s) on %s", _MODEL_ID, device)
+        _model = ClapModel.from_pretrained(
+            _MODEL_ID, local_files_only=True).to(device).eval()
+        _processor = ClapProcessor.from_pretrained(_MODEL_ID, local_files_only=True)
     except Exception as e:  # noqa: BLE001
         _failed = f"CLAP unavailable: {e}"
         raise RuntimeError(_failed) from e

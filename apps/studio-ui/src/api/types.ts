@@ -40,6 +40,7 @@ export interface Clip {
   fade_in_seconds: number
   fade_out_seconds: number
   source_offset_seconds: number
+  source_bpm?: number
 }
 
 export interface Effect {

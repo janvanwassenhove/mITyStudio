@@ -191,3 +191,36 @@ def test_the_band_does_not_wait_for_the_singer(client, workspace, fake_singer):
     assert r["vocals_pending"] is True and fake_singer == []
     r = client.post(f"/api/projects/{p['id']}/render/auto").json()
     assert r["vocals_pending"] is False and fake_singer
+
+
+def test_a_voice_can_be_renamed_and_loose_recordings_erased(client, workspace):
+    def record(name, seconds):
+        f = workspace.root / name
+        write_wav_file(f, seconds)
+        return client.post("/api/voice/recordings/upload",
+                           files={"file": (name, f.read_bytes())}).json()["id"]
+    kept, loose = record("kept.wav", 2.0), record("loose.wav", 1.0)
+    voice = client.post("/api/voice/profiles", json={
+        "name": "file_20260101 voice", "source_recording_ids": [kept],
+        "consent_confirmed": True}).json()
+    r = client.patch(f"/api/voice/profiles/{voice['id']}", json={"name": "  Sam "})
+    assert r.json()["name"] == "Sam"
+    assert client.patch(f"/api/voice/profiles/{voice['id']}", json={"name": " "}).status_code == 422
+
+    listed = {r["id"]: r for r in client.get("/api/voice/recordings").json()}
+    assert listed[kept]["used_by"] == ["Sam"] and listed[kept]["seconds"] == 2.0
+    assert listed[loose]["used_by"] == []
+    assert client.delete(f"/api/voice/recordings/{kept}").status_code == 409
+    files = lambda: len(list(workspace.voice_recordings_dir.iterdir()))
+    before = files()
+    assert client.delete(f"/api/voice/recordings/{loose}").status_code == 200
+    assert files() == before - 1
+    assert client.delete(f"/api/voice/recordings/{voice['id']}").status_code == 404   # a voice is no recording
+    assert [r["id"] for r in client.get("/api/voice/recordings").json()] == [kept]
+
+
+def write_wav_file(path, seconds):
+    import numpy as np
+    import soundfile as sf
+    t = np.arange(int(seconds * 22050)) / 22050
+    sf.write(str(path), 0.3 * np.sin(2 * np.pi * 200 * t), 22050)

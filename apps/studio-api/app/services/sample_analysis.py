@@ -6,33 +6,20 @@ from __future__ import annotations
 
 import json
 import logging
-import re
+import os
+import threading
 from pathlib import Path
 
 import numpy as np
 
 from ..db import get_db
 from ..models.asset import Asset
-from . import asset_repo
+from . import asset_repo, sample_names
 from .audio_io import AudioReadError, read_audio
 
 log = logging.getLogger(__name__)
 
 ANALYSIS_VERSION = 3   # 3: CLAP content tags + retrieval embedding
-
-_BPM_RE = re.compile(r"(\d{2,3})\s*bpm", re.IGNORECASE)
-_KEY_RE = re.compile(
-    r"(?:^|[\s\-_])([A-G][#b]?)\s*(maj(?:or)?|min(?:or)?|m)?(?:[\s\-_.]|$)")
-
-_SOUND_TYPE_KEYWORDS = {
-    "kick": "kick", "snare": "snare", "hat": "hihat", "hihat": "hihat",
-    "clap": "clap", "crash": "cymbal", "ride": "cymbal", "tom": "tom",
-    "perc": "percussion", "808": "808", "bass": "bass", "pad": "pad",
-    "lead": "lead", "pluck": "pluck", "vocal": "vocal", "vox": "vocal",
-    "fx": "fx", "riser": "riser", "loop": "loop", "piano": "piano",
-    "guitar": "guitar", "synth": "synth", "string": "strings",
-}
-
 
 _F0_FRAME = 2048
 _F0_HOP = 512
@@ -57,29 +44,6 @@ def frame_f0(audio: np.ndarray, rate: int,
         if ac[lag] > 0.30 * ac[0]:
             f0[k] = rate / lag
     return f0
-
-
-def _bpm_from_filename(name: str) -> float | None:
-    m = _BPM_RE.search(name)
-    if m:
-        bpm = int(m.group(1))
-        if 40 <= bpm <= 220:
-            return float(bpm)
-    return None
-
-
-def _key_from_filename(name: str) -> str | None:
-    stem = name.rsplit(".", 1)[0]
-    m = _KEY_RE.search(stem)
-    if not m:
-        return None
-    root = m.group(1)
-    qual = (m.group(2) or "").lower()
-    if qual in ("m", "min", "minor"):
-        return f"{root} minor"
-    if qual in ("maj", "major"):
-        return f"{root} major"
-    return root
 
 
 def _estimate_bpm_autocorr(mono: np.ndarray, rate: int) -> float | None:
@@ -173,7 +137,7 @@ def analyse_asset(asset: Asset) -> dict:
         onsets = int(np.sum(denv > (denv.std() * 2 + 1e-9)))
         transient_density = round(onsets / duration, 2) if duration > 0 else None
 
-    bpm = _bpm_from_filename(asset.filename)
+    bpm = sample_names.bpm_of(asset.filename)
     bpm_source = "filename" if bpm else None
     if bpm is None:
         bpm = _estimate_bpm_autocorr(mono, rate)
@@ -181,7 +145,7 @@ def analyse_asset(asset: Asset) -> dict:
     if bpm is None:
         warnings.append("bpm could not be estimated reliably")
 
-    key = _key_from_filename(asset.filename)
+    key = sample_names.key_of(asset.filename)
     pitch_note, pitch_freq = _estimate_pitch(mono, rate)
     if key is None and pitch_note is not None:
         key = pitch_note[:-1] if pitch_note[-1].isdigit() else pitch_note
@@ -195,8 +159,8 @@ def analyse_asset(asset: Asset) -> dict:
         loopability = round(max(0.0, 1.0 - edge_silence / max(duration, 0.1))
                             * (1.0 if duration >= 1.5 else 0.5), 2)
 
-    sound_type = next((v for k, v in _SOUND_TYPE_KEYWORDS.items()
-                       if k in asset.filename.lower()), None)
+    kind = sample_names.kind_of(asset.filename)
+    sound_type = None if kind == "other" else kind
 
     # content classification for the AI planner: vocals vs instrumental,
     # acapella, energy — pitched-voice ratio in the singing band + onsets
@@ -312,3 +276,76 @@ def search_assets(*, text: str | None = None, tags: list[str] | None = None,
         d["analysis"] = analysis
         results.append(d)
     return results
+
+
+def trusted_bpm(filename: str, analysis: dict) -> float | None:
+    """The tempo of a sample, or None when it is only a guess. A measured
+    tempo counts when the sample lasts whole bars at that tempo."""
+    named = sample_names.bpm_of(filename)
+    if named:
+        return named
+    bpm, seconds = analysis.get("estimated_bpm"), analysis.get("duration")
+    if not bpm or not seconds:
+        return None
+    bars = seconds * bpm / 240
+    return float(bpm) if bars > 0.9 and abs(bars - round(bars)) < 0.02 else None
+
+
+# tonal kinds: for these a measured pitch says something about the key
+_TONAL = {"bass", "melody", "keys", "guitar", "orchestra", "vocal"}
+
+
+def browse() -> list[dict]:
+    """Every sample in one short line, for the lists people choose from."""
+    rows = get_db().execute(
+        "SELECT a.id, a.filename, a.tags, a.user_description, a.analysis_status,"
+        " json_extract(s.analysis, '$.duration') AS duration,"
+        " json_extract(s.analysis, '$.estimated_bpm') AS estimated_bpm,"
+        " json_extract(s.analysis, '$.estimated_key') AS estimated_key"
+        " FROM assets a LEFT JOIN sample_analyses s ON s.asset_id = a.id"
+        " WHERE a.asset_type = 'sample' AND a.is_missing = 0"
+        " ORDER BY a.filename COLLATE NOCASE").fetchall()
+    out = []
+    for r in rows:
+        name = r["filename"]
+        kind = sample_names.kind_of(name)
+        bpm = trusted_bpm(name, dict(r))
+        seconds = r["duration"]
+        out.append({
+            "id": r["id"], "filename": name,
+            "title": sample_names.title_of(name), "kind": kind,
+            "bpm": bpm,
+            "key": sample_names.key_of(name)
+            or (r["estimated_key"] if kind in _TONAL else None),
+            "seconds": round(seconds, 2) if seconds else None,
+            "loop": "loop" in name.lower() or bool(bpm and (seconds or 2) > 1.5),
+            "tags": json.loads(r["tags"]), "note": r["user_description"]})
+    return out
+
+
+_background = threading.Lock()
+
+
+def analyse_pending() -> int:
+    """Listen to new samples in the background: length, tempo, key. Returns
+    how many are still to do."""
+    todo = [a for a in asset_repo.list_assets("sample", include_missing=False)
+            if a.analysis_status == "pending"]
+
+    def work() -> None:
+        try:
+            for asset in todo:
+                try:
+                    analyse_asset(asset)
+                except Exception:  # noqa: BLE001 - one bad file, not the rest
+                    log.exception("cannot analyse %s", asset.filename)
+                    asset_repo.update_metadata(asset.id, analysis_status="failed")
+        finally:
+            _background.release()
+
+    if todo and _background.acquire(blocking=False):
+        if os.environ.get("MITY_NO_BACKGROUND"):
+            work()
+            return 0
+        threading.Thread(target=work, name="analyse-samples", daemon=True).start()
+    return len(todo)

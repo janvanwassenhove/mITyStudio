@@ -100,7 +100,7 @@ def _voice_checks() -> list[dict]:
     return [
         {"id": "singing", "count": len(profiles), "ok": bool(caps["singing"])},
         {"id": "face", "count": sum(1 for p in profiles if p.face_enrolled),
-         "ok": bool(face["available"])},
+         "ok": bool(face["available"]), "optional": True},
         {"id": "instruments", "count": 0, "ok": bool(caps.get("fluidsynth"))},
         {"id": "export", "count": 0, "ok": bool(caps.get("ffmpeg"))},
     ]

@@ -30,14 +30,14 @@ function ok(v: boolean) { return v ? '✓' : '✗' }
     <div>
       <div v-if="error" class="err">{{ error }}</div>
       <template v-else-if="info">
-        <table class="rows">
+        <table class="rows"><tbody>
           <tr><td>{{ t('about.appVersion') }}</td><td class="val">{{ info.app_version }}</td></tr>
           <tr><td>{{ t('about.uiVersion') }}</td><td class="val">{{ uiVersion }}</td></tr>
           <tr><td>{{ t('about.backendBuild') }}</td><td class="val">{{ info.backend_build }}</td></tr>
           <tr><td>{{ t('about.python') }}</td><td class="val">{{ info.python }}</td></tr>
           <tr><td>{{ t('about.engines') }}</td>
               <td class="val">vocal v{{ info.engines.vocal }} · inst v{{ info.engines.instrument }}</td></tr>
-        </table>
+        </tbody></table>
 
         <h4>{{ t('about.capabilities') }}</h4>
         <ul class="caps">

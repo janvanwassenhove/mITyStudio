@@ -91,7 +91,9 @@ OP_REGISTRY: dict[str, dict[str, str]] = {
         "use": "built-in synths always work, zero setup"},
     "select_sample": {
         "params": "sample_asset_id, track?, section?, start_beat?, "
-                  "duration_beats?, loop?", "use": ""},
+                  "duration_beats?, loop?",
+        "use": "a loop follows the song's tempo; one more than 10% off "
+               "(half and double time count as equal) is refused"},
     "generate_drums": {
         "params": "section (name, id, or \"all\"), track? (created if missing)",
         "use": "genre-true groove from the project's style/genre"},

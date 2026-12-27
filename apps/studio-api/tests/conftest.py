@@ -22,6 +22,7 @@ def workspace(tmp_path, monkeypatch):
     # that need singing use the fake_singer fixture
     monkeypatch.setenv("MITY_DISABLE_SINGER", "1")
     monkeypatch.setenv("MITY_DISABLE_AUDIO_TAGGING", "1")
+    monkeypatch.setenv("MITY_NO_BACKGROUND", "1")
     config_mod.reset_config()
     cfg = config_mod.get_config()
     cfg.ensure_dirs()

@@ -368,6 +368,10 @@ def op_assign_synth(project: SongProject, p: dict) -> str:
     return f"assigned built-in synth {patch.label!r} to track {t.name!r}"
 
 
+# how far a loop may be from the song before stretching is heard
+MAX_STRETCH = 0.10
+
+
 def op_select_sample(project: SongProject, p: dict) -> str:
     asset = _require_asset(p.get("sample_asset_id", ""), "sample")
     track_ref = p.get("track")
@@ -390,33 +394,31 @@ def op_select_sample(project: SongProject, p: dict) -> str:
     duration = float(p.get("duration_beats",
                            section.length_bars * bpb if section else bpb * 4))
     loop = bool(p.get("loop", False))
-    # Retrieval already ranks samples by bpm/key fit, but ranking is advice —
-    # the model can still place a loop that fights the song. A LOOPED sample
-    # is locked to the grid, so a wrong tempo is audibly broken: refuse it
-    # here rather than trust the prompt. One-shots are tempo-free and pass.
+    # A looped sample follows the song's tempo. Stretching it a little is not
+    # heard, a lot is: refuse that here rather than trust the prompt. One-shots
+    # have no tempo.
     note = ""
+    source_bpm = None
     if loop:
-        from . import sample_analysis
+        from . import sample_analysis, timing
         an = sample_analysis.get_analysis(asset.id) or {}
-        s_bpm = an.get("estimated_bpm")
-        if s_bpm and project.bpm:
-            s_bpm = float(s_bpm)
-            # half/double time counts as a match — a 140 loop fits a 70 song
-            off = min(abs(s_bpm - project.bpm), abs(s_bpm / 2 - project.bpm),
-                      abs(s_bpm * 2 - project.bpm))
-            if off > 3.0:
+        source_bpm = sample_analysis.trusted_bpm(asset.filename, an)
+        guess = source_bpm or an.get("estimated_bpm")
+        if guess and project.bpm:
+            near = timing.nearest_tempo(float(guess), project.bpm)
+            if abs(near / project.bpm - 1) > (MAX_STRETCH if source_bpm else 0.025):
                 raise OperationError(
-                    f"{asset.filename!r} is a {s_bpm:g} BPM loop and the song "
-                    f"is {project.bpm:g} BPM — it would drift. Pick a loop "
-                    f"within 3 BPM (half/double time counts), or place it as "
-                    f"a one-shot (loop=false).")
+                    f"{asset.filename!r} is a {guess:g} BPM loop and the song "
+                    f"is {project.bpm:g} BPM — too far apart. Pick a loop "
+                    f"within {MAX_STRETCH:.0%} of the song's tempo (half/double "
+                    f"time counts), or place it as a one-shot (loop=false).")
         if not _keys_compatible_for_sample(project.key, an.get("estimated_key")):
             note = (f" (note: sample key {an.get('estimated_key')} vs song "
                     f"{project.key} — retune if it clashes)")
     track.clips.append(Clip(
         section_id=section.id if section else "",
         clip_type="sample", start_beat=start_beat, duration_beats=duration,
-        source_asset_id=asset.id, loop=loop,
+        source_asset_id=asset.id, loop=loop, source_bpm=source_bpm,
         gain_db=float(p.get("gain_db", 0.0))))
     return (f"placed sample {asset.filename!r} on track {track.name!r} "
             f"at beat {start_beat:g}{note}")

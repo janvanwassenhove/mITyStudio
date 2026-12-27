@@ -223,13 +223,16 @@ _GM_CATEGORY = [
 ]
 
 
-def _categorize_preset(name: str, bank: int, program: int) -> str:
+def _categorize_preset(name: str, bank: int, program: int, font: str = "") -> str:
+    """What kind of instrument a preset is. Its own name says it best, then
+    the name of the file ("Guitar Pack.sf2"); the General MIDI number is only
+    a last resort, because small fonts number their presets as they like."""
     if bank == 128:
         return "Drum Kits"
-    low = name.lower()
-    for cat, keys in _CATEGORY_KEYWORDS:
-        if any(k in low for k in keys):
-            return cat
+    for low in (name.lower(), font.lower()):
+        for cat, keys in _CATEGORY_KEYWORDS:
+            if any(k in low for k in keys):
+                return cat
     if bank == 0:
         for hi, cat in _GM_CATEGORY:
             if program <= hi:
@@ -250,7 +253,7 @@ def instrument_catalog() -> list[dict]:
             name = p["name"].strip()
             if not name:
                 continue
-            cat = _categorize_preset(name, p["bank"], p["program"])
+            cat = _categorize_preset(name, p["bank"], p["program"], asset.filename)
             bucket = by_cat.setdefault(cat, {})
             key = name.lower()
             if key not in bucket:  # dedupe identical preset names
@@ -281,7 +284,8 @@ def tag_soundfonts() -> int:
             continue
         cats: dict[str, int] = {}
         for p in presets:
-            cat = _categorize_preset(p.get("name", ""), p["bank"], p["program"])
+            cat = _categorize_preset(p.get("name", ""), p["bank"], p["program"],
+                                     asset.filename)
             cats[cat] = cats.get(cat, 0) + 1
         ranked = sorted(cats.items(), key=lambda x: -x[1])
         tags = [c.lower() for c, _ in ranked[:4]]

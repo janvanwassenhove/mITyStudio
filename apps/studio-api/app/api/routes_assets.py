@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from ..models.asset import Asset, AssetMetadataPatch
@@ -41,9 +41,34 @@ def rescan() -> dict:
     result = asset_scanner.rescan()
     # new soundfonts get category tags from their preset inventory so both
     # the user and the AI planner can search them meaningfully
+    from ..services import sample_analysis
     from ..services.sf2_parser import tag_soundfonts
     result["soundfonts_tagged"] = tag_soundfonts()
+    result["to_analyse"] = sample_analysis.analyse_pending()
     return result
+
+
+@router.post("/upload", status_code=201)
+def upload(file: UploadFile = File(...)) -> Asset:
+    """Add a sample or a SoundFont from anywhere on the computer."""
+    from ..services import sample_analysis
+    from ..services.sf2_parser import tag_soundfonts
+    try:
+        asset = asset_scanner.add_file(file.filename or "", file.file)
+    except asset_scanner.UnsupportedFile as e:
+        raise HTTPException(422, f"unsupported file: {e}")
+    if asset.asset_type == "soundfont":
+        tag_soundfonts()
+    else:
+        sample_analysis.analyse_pending()
+    return asset_repo.get_asset(asset.id) or asset
+
+
+@router.get("/samples/browse")
+def browse_samples() -> list[dict]:
+    """All samples in short lines: kind, tempo, key, length."""
+    from ..services import sample_analysis
+    return sample_analysis.browse()
 
 
 @router.get("/search")
@@ -73,22 +98,6 @@ def synth_patches() -> list[dict]:
     return synth_patch_specs()
 
 
-@router.post("/analyse-batch")
-def analyse_batch(limit: int = 150) -> dict:
-    """Analyse the next batch of un-analysed samples (auto-tagging: BPM, key,
-    sound type, loopability). Call repeatedly until remaining is 0."""
-    from ..services import sample_analysis
-    pending = [a for a in asset_repo.list_assets("sample", include_missing=False)
-               if a.analysis_status == "pending"]
-    for asset in pending[:limit]:
-        try:
-            sample_analysis.analyse_asset(asset)
-        except Exception:  # noqa: BLE001 — keep batch going
-            asset_repo.update_metadata(asset.id, analysis_status="failed")
-    return {"analysed": min(limit, len(pending)),
-            "remaining": max(len(pending) - limit, 0)}
-
-
 @router.get("/soundfont-presets/search")
 def search_presets(q: str, limit: int = 40) -> list[dict]:
     """Search preset names across ALL SoundFonts — 'conga', 'trombone',
@@ -108,7 +117,8 @@ def search_presets(q: str, limit: int = 40) -> list[dict]:
                              "preset": p["name"], "bank": p["bank"],
                              "program": p["program"],
                              "category": _categorize_preset(
-                                 p["name"], p["bank"], p["program"])})
+                                 p["name"], p["bank"], p["program"],
+                                 asset.filename)})
                 if len(hits) >= limit:
                     return hits
     return hits
@@ -167,7 +177,8 @@ def soundfont_presets(asset_id: str) -> dict:
     # instrument icon — the classifier lives here, never duplicated in TS
     presets = []
     for p in inv.get("presets", []):
-        c = _categorize_preset(p.get("name", ""), p["bank"], p["program"])
+        c = _categorize_preset(p.get("name", ""), p["bank"], p["program"],
+                               asset.filename)
         cats[c] = cats.get(c, 0) + 1
         presets.append({**p, "category": c})
     inv["presets"] = presets

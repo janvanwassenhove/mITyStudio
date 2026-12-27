@@ -76,3 +76,20 @@ def resample_linear(data: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarra
     for ch in range(data.shape[1]):
         out[:, ch] = np.interp(x_dst, x_src, data[:, ch])
     return out
+
+
+def stretch(data: np.ndarray, rate: int, speed: float) -> np.ndarray:
+    """Play faster (>1) or slower without changing the pitch. Needs ffmpeg;
+    without it the sound comes back unchanged."""
+    ff = ffmpeg_path()
+    if ff is None or not len(data):
+        return data
+    raw = ["-f", "f32le", "-ar", str(rate), "-ac", str(data.shape[1])]
+    proc = subprocess.run(
+        [ff, "-v", "error", *raw, "-i", "pipe:0", "-af", f"atempo={speed:.6f}",
+         *raw, "pipe:1"], input=data.astype("<f4").tobytes(),
+        capture_output=True, timeout=120)
+    if proc.returncode != 0:
+        log.warning("cannot stretch: %s", proc.stderr[:200])
+        return data
+    return np.frombuffer(proc.stdout, "<f4").reshape(-1, data.shape[1]).copy()

@@ -18,8 +18,7 @@ then restart the backend. The rest of the studio (samples, vocals, export of
 those) works without it.
 
 ## "no SoundFont file found"
-Put at least one `.sf2` in `soundfonts/` and click **Rescan** in the Asset
-Library. A General MIDI bank (e.g. FluidR3_GM.sf2) gives the best fallback
+Add at least one `.sf2` in the library (**Add files**). A General MIDI bank (e.g. FluidR3_GM.sf2) gives the best fallback
 results; per-track SoundFonts can be assigned via chat
 ("assign …" ) or the project API.
 
@@ -45,7 +44,7 @@ track first.
 
 ## Assets show "(missing)"
 The file was moved/deleted outside the studio. Metadata is kept; restore the
-file and rescan to clear the flag. The registry never deletes entries.
+file and open the library to clear the flag. The registry never deletes entries.
 
 ## Playback is silent in the browser
 The transport clock always runs, but audio needs rendered stems (render all
@@ -55,4 +54,4 @@ transport bar). Browsers also require a user gesture before audio starts.
 ## Reset generated data
 Stop the backend and delete `analysis-cache/` (registry + analyses),
 `stems/`, `midi/`, `exports/` as needed. Never required for original assets;
-rescan rebuilds the registry.
+opening the library rebuilds the registry.

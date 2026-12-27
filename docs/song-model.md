@@ -16,7 +16,8 @@ SongProject
 │   ├── clips[]       Clip: clip_type midi|sample|vocal, start_beat, duration_beats
 │   │   ├── note_events[]   NoteEvent: midi_note, pitch, start_beat (clip-relative),
 │   │   │                   duration_beats, velocity, articulation, lyric_syllable
-│   │   └── sample opts     source_asset_id, gain_db, loop, fade_in/out_seconds
+│   │   └── sample opts     source_asset_id, gain_db, loop, fade_in/out_seconds,
+│   │                       source_bpm (a loop is stretched from this tempo to the song's)
 │   ├── effects       EffectChain (gain|pan|eq|compressor|reverb|delay|distortion)
 │   ├── volume, pan, mute, solo
 │   ├── voice_profile_id    (vocal tracks: whose voice)

@@ -13,10 +13,28 @@ import numpy as np
 from ...config import get_config
 from ...models.song import Clip, SongProject, StemRef, Track
 from .. import asset_repo, timing
-from ..audio_io import AudioReadError, read_audio, resample_linear, to_stereo, write_wav
+from ..audio_io import (AudioReadError, read_audio, resample_linear, stretch,
+                        to_stereo, write_wav)
 from .soundfont_renderer import SAMPLE_RATE, _register_stem_asset, track_fingerprint
 
 log = logging.getLogger(__name__)
+
+
+def follow_tempo(data: np.ndarray, source_bpm: float, song_bpm: float) -> np.ndarray:
+    """Make a sample last as many beats in the song as it does by itself, at
+    the same pitch. Half and double time count as the same tempo."""
+    source_bpm = timing.nearest_tempo(source_bpm, song_bpm)
+    beats = len(data) / SAMPLE_RATE * source_bpm / 60
+    whole = round(beats)
+    if whole and abs(beats - whole) < 0.12:
+        beats = whole           # cut a hair off, so a loop never drifts
+    want = round(beats * 60 / song_bpm * SAMPLE_RATE)
+    speed = len(data) / max(want, 1)
+    if abs(speed - 1) > 0.002:
+        data = stretch(data, SAMPLE_RATE, speed)
+    if len(data) < want:
+        data = np.pad(data, ((0, want - len(data)), (0, 0)))
+    return data[:want]
 
 
 def _render_clip(project: SongProject, clip: Clip, out: np.ndarray,
@@ -32,6 +50,8 @@ def _render_clip(project: SongProject, clip: Clip, out: np.ndarray,
         return
     data = to_stereo(data)
     data = resample_linear(data, rate, SAMPLE_RATE)
+    if clip.source_bpm:
+        data = follow_tempo(data, clip.source_bpm, project.bpm)
     if clip.source_offset_seconds > 0:
         offset = int(clip.source_offset_seconds * SAMPLE_RATE)
         if clip.loop and len(data) > 0:

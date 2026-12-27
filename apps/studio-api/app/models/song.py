@@ -68,6 +68,10 @@ class Clip(BaseModel):
     fade_in_seconds: float = Field(default=0.0, ge=0)
     fade_out_seconds: float = Field(default=0.0, ge=0)
     source_offset_seconds: float = Field(default=0.0, ge=0)  # skip into source (clip splitting)
+    # tempo of the sample itself: with it the sample follows the song's tempo.
+    # Left out when unset, so songs from before keep their rendered stems
+    source_bpm: float | None = Field(default=None, ge=20, le=400,
+                                     exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def _check(self) -> "Clip":

@@ -251,7 +251,8 @@ def retrieve_samples(message: str, project: SongProject,
     key compatibility + vocal/type metadata + CLAP semantic similarity
     (what the sample SOUNDS like vs what the user asked for). Mismatched-bpm
     loops sink."""
-    from . import sample_analysis
+    from . import sample_analysis, sample_names, timing
+    from .operation_applier import MAX_STRETCH
     words = _hint_words(message, project)
     bpm = float(project.bpm or 0)
 
@@ -260,20 +261,21 @@ def retrieve_samples(message: str, project: SongProject,
     for a in asset_repo.list_assets("sample", include_missing=False):
         analysis = sample_analysis.get_analysis(a.id) or {}
         tags = [*(a.tags or []), *(analysis.get("vibe_tags") or [])]
-        text_words = _tokens(a.filename) | _tokens(" ".join(tags))
+        kind = sample_names.kind_of(a.filename)
+        text_words = _tokens(a.filename) | _tokens(" ".join(tags)) | {kind}
         score = 1.5 * len(words & text_words)
         if analysis:
             score += 0.5   # analysed samples carry data the model can use
 
-        s_bpm = analysis.get("estimated_bpm")
+        s_bpm = sample_analysis.trusted_bpm(a.filename, analysis) \
+            or analysis.get("estimated_bpm")
         loopable = bool(analysis.get("loopability_estimate"))
         if s_bpm and bpm:
-            diff = abs(float(s_bpm) - bpm)
-            half = abs(float(s_bpm) / 2 - bpm)
-            dbl = abs(float(s_bpm) * 2 - bpm)
-            best = min(diff, half, dbl)
-            if best <= 3:
+            off = abs(timing.nearest_tempo(float(s_bpm), bpm) / bpm - 1)
+            if off <= 0.025:
                 score += 3.0
+            elif off <= MAX_STRETCH:
+                score += 1.5   # it follows the song's tempo, hardly heard
             elif loopable:
                 score -= 2.5   # a mismatched loop is worse than nothing
         if not _keys_compatible(project.key,
@@ -292,6 +294,8 @@ def retrieve_samples(message: str, project: SongProject,
                              ("content_tags", "sounds_like")):
             if analysis.get(k_src) is not None:
                 entry[k_dst] = analysis[k_src]
+        if kind != "other":
+            entry["type"] = kind
         if analysis.get("clap_embedding"):
             embeds.append((len(scored), analysis["clap_embedding"]))
         scored.append((score, entry))

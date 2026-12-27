@@ -18,7 +18,7 @@ import StartScreen from '../components/StartScreen.vue'
 import TabBar from '../components/TabBar.vue'
 import LyricsKaraokeView from '../components/LyricsKaraokeView.vue'
 import TrackInspector from '../components/TrackInspector.vue'
-import SampleBrowser from '../components/SampleBrowser.vue'
+import SampleList from '../components/SampleList.vue'
 import ClipEditor from '../components/ClipEditor.vue'
 
 const { t } = useI18n()
@@ -186,7 +186,7 @@ const SHORTCUTS = computed(() => [
           <MixerPanel v-if="bottomTab === 'mixer'" />
           <TrackInspector v-else-if="bottomTab === 'track'" />
           <ClipEditor v-else-if="bottomTab === 'editor'" />
-          <SampleBrowser v-else-if="bottomTab === 'samples'" />
+          <SampleList v-else-if="bottomTab === 'samples'" for-song />
           <LyricsKaraokeView v-else-if="bottomTab === 'lyrics'" />
         </div>
       </section>

@@ -9,8 +9,8 @@ import { confirmAction } from '../composables/confirm'
 import { useSinger } from '../composables/singer'
 import { useVocalOptions } from '../composables/vocalOptions'
 import { usePlaybackStore } from '../stores/playback'
-import SamplePicker from './SamplePicker.vue'
-import InstrumentPicker from './InstrumentPicker.vue'
+import SampleList from './SampleList.vue'
+import InstrumentList from './InstrumentList.vue'
 
 const { t, te } = useI18n()
 const studio = useStudioStore()
@@ -201,9 +201,9 @@ loadLibraries()
   <div v-else class="inspector">
     <div class="col">
       <h3>{{ t(isVocal ? 'inspector.singing' : 'inspector.sound') }}</h3>
-      <InstrumentPicker v-if="isInstrument" :key="track.id" :track="track" @picked="save" />
+      <InstrumentList v-if="isInstrument" :key="track.id" :track="track" @picked="save" />
 
-      <SamplePicker v-if="track.track_type === 'sample'" :key="track.id" :track="track" @picked="save" />
+      <SampleList v-if="track.track_type === 'sample'" :key="track.id" class="pick-sample" for-song :track="track" @picked="save" />
 
       <template v-if="isBand">
         <p class="dim small">{{ t('band.explain') }}</p>
@@ -351,4 +351,6 @@ details.chain > * + * { margin-top: 8px; }
 .param output { text-align: right; font-variant-numeric: tabular-nums; }
 .param input[type='checkbox'], .param select { justify-self: start; }
 .danger { margin-top: auto; align-self: flex-start; }
+/* a list of its own height inside the narrow panel */
+.pick-sample { height: 420px; border: 1px solid var(--border); border-radius: var(--radius-md); }
 </style>

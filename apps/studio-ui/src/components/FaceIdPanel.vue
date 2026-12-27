@@ -219,7 +219,10 @@ async function removeEnrolment() {
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .controls { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
 .btn-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.file { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.small-btn { font-size: var(--font-sm); }
+.file { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; padding: 6px 12px;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.file:hover { border-color: var(--accent); }
 .consent { display: flex; gap: 8px; align-items: flex-start; font-size: var(--font-xs); }
 .block { display: block; }
 .small { font-size: var(--font-xs); }

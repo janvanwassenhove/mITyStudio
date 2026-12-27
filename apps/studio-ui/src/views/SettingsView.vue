@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+/** One subject at a time, and beside it for every subject how things stand:
+ *  most visits are to see whether something is right, not to change it. */
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import { AppWindow, Bot, CircleCheck, Palette } from 'lucide-vue-next'
 import { api, ApiError } from '../api/client'
 import AboutBox from '../components/AboutBox.vue'
 import AiBadge from '../components/AiBadge.vue'
-import AiChecks from '../components/AiChecks.vue'
+import AiChecks, { type AiCheck } from '../components/AiChecks.vue'
 import ChatGptLogin from '../components/ChatGptLogin.vue'
 import InstallClaude from '../components/InstallClaude.vue'
 import { theme } from '../composables/uiPrefs'
@@ -46,8 +49,12 @@ const busy = ref(false)
 const models = ref<string[]>([])
 const typeModel = ref(false)       // the list lacks the model you want
 
+/** Once an AI answers, the others only stand in the way. */
+const all = ref(false)
+const showAll = computed(() => all.value || !ai.active || ai.blocked)
 const groups = computed(() => GROUPS
-  .map((g) => ({ id: g.id, providers: g.providers.filter((p) => settings.value?.providers.includes(p)) }))
+  .map((g) => ({ id: g.id, providers: g.providers.filter((p) => settings.value?.providers.includes(p)
+    && (showAll.value || p === provider.value)) }))
   .filter((g) => g.providers.length))
 const provider = computed(() => settings.value?.provider ?? 'mock')
 const needsKey = computed(() => provider.value in KEY_ENV)
@@ -100,6 +107,7 @@ async function save(quiet = false) {
 async function choose(p: string) {
   const s = settings.value
   if (!s || s.provider === p) return
+  all.value = true           // the list must not fold up under the mouse
   s.provider = p
   s.model = ''
   apiKey.value = ''
@@ -123,7 +131,7 @@ async function testConnection() {
   void ai.refresh()
 }
 // back from installing something or signing in elsewhere: look again
-const lookAgain = () => { void ai.refresh(); loadAiApps() }
+const lookAgain = () => { void ai.refresh(); loadAiApps(); loadChecks() }
 onMounted(() => window.addEventListener('focus', lookAgain))
 onUnmounted(() => window.removeEventListener('focus', lookAgain))
 
@@ -132,6 +140,12 @@ interface AiApp { id: string; name: string; installed: boolean; connected: boole
 const aiApps = ref<AiApp[]>([])
 const loadAiApps = () => {
   api.get<AiApp[]>('/settings/ai-apps').then((a) => { aiApps.value = a }).catch(() => {})
+}
+const checks = ref<AiCheck[]>([])
+const checksError = ref('')
+const loadChecks = () => {
+  api.get<AiCheck[]>('/settings/ai-checks').then((c) => { checks.value = c; checksError.value = '' })
+    .catch((e) => { checksError.value = String(e) })
 }
 const appBusy = ref('')
 const appMessage = ref('')
@@ -146,19 +160,41 @@ async function toggleApp(app: AiApp) {
   } catch (e) {
     appMessage.value = e instanceof ApiError ? String(e.detail) : String(e)
   } finally { appBusy.value = '' }
+  loadChecks()
 }
 
 const locale = ref<LocaleCode>(currentLocale())
 const showAbout = ref(false)
 
+// --- which subject is open, in the address: /settings#ai ---
+interface Subject { id: string; icon: unknown; label: string; state: string; bad?: boolean }
+const subjects = computed<Subject[]>(() => {
+  const chat = ai.chat
+  const wrong = checks.value.filter((c) => !c.ok && !c.optional).length
+  const may = aiApps.value.filter((a) => a.connected).map((a) => a.name)
+  return [
+    { id: 'ai', icon: Bot, label: t('settings.nav.ai'), bad: ai.blocked,
+      state: !chat ? '' : ai.blocked ? t('settings.notReady') : t(`settings.p.${chat.provider}.name`) },
+    { id: 'apps', icon: AppWindow, label: t('settings.nav.apps'), state: may.join(', ') || t('settings.nobody') },
+    { id: 'checks', icon: CircleCheck, label: t('settings.nav.checks'), bad: wrong > 0,
+      state: !checks.value.length ? '' : wrong ? t('settings.attention', { n: wrong }, wrong) : t('checks.allGood') },
+    { id: 'display', icon: Palette, label: t('settings.nav.display'),
+      state: `${LOCALES.find((l) => l.code === locale.value)?.label} · ${t('settings.' + theme.value)}` },
+  ]
+})
+const open = computed(() => {
+  const id = route.hash.slice(1)
+  return ['ai', 'apps', 'checks', 'display'].includes(id) ? id : 'ai'
+})
+
 onMounted(async () => {
+  void ai.refresh()
   loadAiApps()
+  loadChecks()
   try {
     settings.value = await api.get<LlmSettings>('/settings/llm')
     void loadModels()
   } catch (e) { say(String(e), true) }
-  await nextTick()
-  if (route.hash) document.getElementById(route.hash.slice(1))?.scrollIntoView()
 })
 
 // where each AI app comes from: the makers' own pages
@@ -171,23 +207,32 @@ const GET: Record<string, string> = {
 
 <template>
   <div class="settings">
-    <h1>{{ t('nav.settings') }}</h1>
+    <div class="side">
+      <h1>{{ t('nav.settings') }}</h1>
+      <nav :aria-label="t('nav.settings')">
+        <RouterLink v-for="x in subjects" :key="x.id" :to="{ hash: '#' + x.id }" replace :class="{ here: open === x.id }"
+                    :aria-current="open === x.id ? 'true' : undefined">
+          <component :is="x.icon" :size="18" aria-hidden="true" />
+          <span class="txt"><strong>{{ x.label }}</strong><span class="note" :class="{ wrong: x.bad }">{{ x.state }}</span></span>
+        </RouterLink>
+      </nav>
+    </div>
 
-    <section id="ai" class="panel">
+    <section v-if="open === 'ai'" class="panel">
       <h2>{{ t('settings.whoTitle') }}</h2>
       <p class="note">{{ t('settings.whoBlurb') }}</p>
-      <AiBadge no-link />
+      <AiBadge v-if="ai.active" no-link />
       <fieldset v-for="g in groups" :key="g.id" :disabled="busy">
-        <legend>{{ t(`settings.group.${g.id}`) }}</legend>
+        <legend v-if="showAll">{{ t(`settings.group.${g.id}`) }}</legend>
         <template v-for="p in g.providers" :key="p">
-          <label class="choice" :class="{ on: provider === p }">
+          <label v-if="showAll" class="choice" :class="{ on: provider === p }">
             <input type="radio" name="provider" :value="p" :checked="provider === p" @change="choose(p)" />
             <span class="txt"><strong>{{ t(`settings.p.${p}.name`) }}</strong>
               <span class="note">{{ t(`settings.p.${p}.note`) }}</span></span>
             <span v-if="provider === p" class="used" :class="{ not: ai.blocked }">
               {{ ai.blocked ? t('settings.notReady') : t('settings.inUse') }}</span>
           </label>
-          <div v-if="provider === p && p !== 'mock' && settings" class="setup">
+          <div v-if="provider === p && p !== 'mock' && settings" class="setup" :class="{ under: showAll }">
             <ChatGptLogin v-if="p === 'chatgpt'" @change="onChatGptChange" />
             <p v-if="p === 'chatgpt' && !ai.blocked" class="note">{{ t('settings.gptWhere') }}
               <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">{{ t('settings.gptUsage') }}</a></p>
@@ -222,12 +267,14 @@ const GET: Record<string, string> = {
             </div>
           </div>
         </template>
-        <p v-if="g.id === 'plan' && claudeElsewhere" class="note">{{ t('settings.claudeElsewhere') }}</p>
+        <p v-if="g.id === 'plan' && claudeElsewhere && showAll" class="note">{{ t('settings.claudeElsewhere') }}
+          <RouterLink :to="{ hash: '#apps' }" replace>{{ t('settings.nav.apps') }}</RouterLink></p>
       </fieldset>
+      <button v-if="settings && !showAll" class="other" @click="all = true">{{ t('settings.chooseOther') }}</button>
       <p v-if="message" :class="failed ? 'err-box' : 'note'" role="status">{{ message }}</p>
     </section>
 
-    <section v-if="aiApps.length" class="panel">
+    <section v-else-if="open === 'apps'" class="panel">
       <h2>{{ t('settings.outsideTitle') }}</h2>
       <p class="note">{{ t('settings.outsideBlurb') }}</p>
       <div v-for="a in aiApps" :key="a.id" class="app">
@@ -251,12 +298,13 @@ const GET: Record<string, string> = {
       <p v-if="appMessage" class="note" role="status">{{ appMessage }}</p>
     </section>
 
-    <section class="panel">
+    <section v-else-if="open === 'checks'" class="panel">
       <h2>{{ t('checks.title') }}</h2>
-      <AiChecks />
+      <AiChecks :checks="checks" />
+      <p v-if="checksError" class="err-box" role="alert">{{ checksError }}</p>
     </section>
 
-    <section class="panel">
+    <section v-else class="panel">
       <h2>{{ t('settings.appTitle') }}</h2>
       <div class="row">
         <label class="field">{{ t('nav.language') }}
@@ -274,8 +322,17 @@ const GET: Record<string, string> = {
 </template>
 
 <style scoped>
-.settings { padding: 28px 24px 48px; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
-h1 { margin: 0; font-size: var(--font-xl); }
+.settings { padding: 28px 24px 48px; max-width: 1020px; margin: 0 auto; display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; }
+h1 { margin: 0 0 14px; font-size: var(--font-xl); }
+nav { display: flex; flex-direction: column; gap: 4px; }
+nav a { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: var(--radius-lg); color: var(--text); text-decoration: none; }
+nav a:hover { background: var(--bg-panel); }
+nav a.here { background: var(--bg-elevated); box-shadow: inset 3px 0 var(--accent); }
+nav svg { flex: none; color: var(--text-dim); }
+nav .here svg { color: var(--accent); }
+nav strong { font-size: var(--font-md); font-weight: 600; }
+.wrong { color: var(--err); }
+.other { align-self: flex-start; }
 h2 { margin: 0; font-size: var(--font-lg); }
 section { padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
 fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -286,11 +343,16 @@ legend { padding: 0 0 6px; font-size: var(--font-sm); font-weight: 600; color: v
 .txt { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .used { font-size: var(--font-xs); font-weight: 600; color: var(--ok); }
 .used.not { color: var(--err); }
-.setup { margin: 0 0 8px 20px; padding: 4px 0 4px 16px; border-left: 2px solid var(--accent); display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+.setup.under { margin: 0 0 8px 20px; padding: 4px 0 4px 16px; border-left: 2px solid var(--accent); }
+.setup { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
 .setup .link { align-self: flex-start; }
 .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .app ol { margin: 6px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .app code { user-select: all; overflow-wrap: anywhere; }
 .app details { font-size: var(--font-sm); }
 .app { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+@media (max-width: 860px) {
+  .settings { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+}
 </style>

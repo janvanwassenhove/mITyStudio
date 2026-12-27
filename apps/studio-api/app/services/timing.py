@@ -5,6 +5,8 @@ from these conversions.
 """
 from __future__ import annotations
 
+import math
+
 from ..models.song import SongProject
 
 
@@ -70,3 +72,10 @@ def note_timing(project: SongProject, clip, note) -> dict:
         "end_seconds": beats_to_seconds(project, abs_start + note.duration_beats),
         "lyric_syllable": note.lyric_syllable,
     }
+
+
+def nearest_tempo(bpm: float, song_bpm: float) -> float:
+    """The same tempo counted in half or double time, whichever is closest to
+    the song: a 70 BPM loop fits a 140 BPM song."""
+    return min((bpm, bpm / 2, bpm * 2),
+               key=lambda b: abs(math.log(b / song_bpm)))

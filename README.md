@@ -47,7 +47,7 @@ money go in, an MP3 comes out. mITyStudio is the opposite:
 
 <div align="center">
 
-![Guided voice setup](docs/screenshots/voices.png)
+![Your voices and the demo voices](docs/screenshots/voices.png)
 
 </div>
 
@@ -77,9 +77,9 @@ install it from the Voices screen. Everything else works without.
 
 ## Five-minute tour
 
-1. **Feed it your sounds** (the first-start guide walks you through this):
-   drop `.sf2`/`.sf3` files in `soundfonts/`, audio in `samples/`, scores in
-   `scores/` → Assets → **Rescan folders** → **Auto-tag all samples**.
+1. **Feed it your sounds**: open the library and drop your samples,
+   SoundFonts (`.sf2`/`.sf3`) and sheet music on it. The studio works out
+   tempo, key and kind by itself, and can show only what suits your song.
 2. **Make a song**: type in the chat — *"create a synthwave track at 105
    BPM in A minor with a dreamy pad, punchy drums and a sung chorus about
    neon rain"*. Press **▶** — stems render automatically.

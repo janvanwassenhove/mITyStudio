@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
+import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -48,18 +50,24 @@ def _scan_folder(folder: Path, asset_type: str, extensions: set[str],
     seen: set[str] = set()
     if not folder.exists():
         return seen
+    known = {a.relative_path: a for a in asset_repo.list_assets(asset_type)}
     for path in sorted(folder.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in extensions:
             continue
         rel = path.relative_to(cfg.root).as_posix()
         seen.add(rel)
+        existing = known.get(rel)
         try:
             stat = path.stat()
+            if existing and not existing.is_missing and existing.content_hash \
+                    and existing.file_size == stat.st_size \
+                    and existing.modified_at == _iso(stat.st_mtime):
+                stats["unchanged"] += 1      # same size and date: no need to read
+                continue
             chash = _content_hash(path, stat.st_size)
         except OSError as e:
             log.warning("cannot read %s: %s", path, e)
             continue
-        existing = asset_repo.get_asset_by_relative_path(rel)
         if existing is None:
             asset = Asset(
                 id=uuid.uuid4().hex,
@@ -77,16 +85,17 @@ def _scan_folder(folder: Path, asset_type: str, extensions: set[str],
             stats["new"] += 1
         else:
             changed = existing.content_hash != chash
-            if changed or existing.is_missing:
+            stamp = _iso(stat.st_mtime)
+            if changed or existing.is_missing or existing.modified_at != stamp:
                 # file content changed or file came back: refresh file facts,
                 # keep user metadata untouched
                 existing.file_size = stat.st_size
                 existing.content_hash = chash
-                existing.modified_at = _iso(stat.st_mtime)
+                existing.modified_at = stamp
                 existing.is_missing = False
                 if changed:
                     existing.analysis_status = "pending"
-                    stats["changed"] += 1
+                stats["changed" if changed else "unchanged"] += 1
                 asset_repo.upsert_asset(existing)
             else:
                 stats["unchanged"] += 1
@@ -113,3 +122,54 @@ def rescan() -> dict:
             stats["missing"] += 1
     log.info("rescan complete: %s", stats)
     return stats
+
+
+class UnsupportedFile(ValueError):
+    pass
+
+
+def add_file(name: str, source) -> Asset:
+    """Copy a sample or SoundFont into the workspace and register it. The name
+    is kept, because it often holds the tempo and the key. A file that is
+    already there is not added twice."""
+    cfg = get_config()
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name.replace("\\", "/").split("/")[-1]).strip(". ")
+    ext = Path(name).suffix.lower()
+    if ext in AUDIO_EXTENSIONS:
+        kind, folder = "sample", cfg.samples_dir
+    elif ext in SOUNDFONT_EXTENSIONS:
+        kind, folder = "soundfont", cfg.soundfonts_dir
+    else:
+        raise UnsupportedFile(ext or name)
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f".{uuid.uuid4().hex}.part"
+    try:
+        with open(tmp, "wb") as f:
+            shutil.copyfileobj(source, f, 1 << 20)
+        size = tmp.stat().st_size
+        if not size:
+            raise UnsupportedFile(f"{name} is empty")
+        chash = _content_hash(tmp, size)
+        for a in asset_repo.list_assets(kind, include_missing=False):
+            if a.content_hash == chash:
+                return a
+        dest, n = folder / name, 2
+        while dest.exists():
+            dest = folder / f"{Path(name).stem} ({n}){ext}"
+            n += 1
+        tmp.replace(dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+    stat = dest.stat()
+    asset = Asset(
+        id=uuid.uuid4().hex, asset_type=kind,  # type: ignore[arg-type]
+        filename=dest.name, original_path=str(dest),
+        relative_path=dest.relative_to(cfg.root).as_posix(), extension=ext,
+        file_size=stat.st_size, content_hash=chash,
+        modified_at=_iso(stat.st_mtime), created_at=_iso(stat.st_ctime),
+        source="upload")
+    known = asset_repo.get_asset_by_relative_path(asset.relative_path)
+    if known:               # it was here before and had been removed
+        asset.id = known.id
+    asset_repo.upsert_asset(asset)
+    return asset

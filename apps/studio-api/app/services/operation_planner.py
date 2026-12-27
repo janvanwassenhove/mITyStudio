@@ -106,9 +106,10 @@ COMPOSE LIKE A PRODUCER (use the asset data):
   own: the band plays exactly those chords and that beat. Not when the user
   wants a chiptune or MIDI sound, or to balance instruments separately.
 - SAMPLES: when a sample fits the vibe, place it with select_sample — but
-  ONLY if its bpm is within ±3 of the song bpm (or it's a one-shot) and its
-  key is compatible (same key, relative major/minor, or unpitched type like
-  kick/snare/fx). Never place a mismatched-bpm loop. sample_asset_id MUST be
+  ONLY if its bpm is within 10% of the song bpm, or of half or double that
+  (a loop is stretched to the song's tempo; closer sounds better), or it's a
+  one-shot, and its key is compatible (same key, relative major/minor, or
+  unpitched type like kick/snare/fx). sample_asset_id MUST be
   copied EXACTLY from the samples list — if no listed sample fits, simply
   OMIT select_sample (use generate_* instead); never invent or alter an id.
 - VOICE: a real singing voice sings the notes and words exactly as written.

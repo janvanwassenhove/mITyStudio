@@ -84,7 +84,7 @@ def test_user_metadata_survives_rescan(client, workspace):
     after = client.get(f"/api/assets/{asset['id']}").json()
     assert after["tags"] == ["drums", "snare"]
     assert after["user_description"] == "my favourite snare"
-    assert after["analysis_status"] == "pending"
+    assert after["analysis_status"] == "analysed"     # listened to again
 
 
 def test_scan_never_modifies_originals(client, workspace):
@@ -105,3 +105,33 @@ def test_serve_file(client, workspace):
     r = client.get(f"/api/assets/{asset['id']}/file")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("audio/")
+
+
+def test_files_can_be_added_from_anywhere(client, workspace):
+    f = workspace.root / "Desk Snare 2.wav"
+    make_wav(f)
+    def send(name, data):
+        return client.post("/api/assets/upload", files={"file": (name, data)})
+    first = send("C:\\stuff\\Desk Snare 2.wav", f.read_bytes())
+    assert first.status_code == 201
+    assert first.json()["filename"] == "Desk Snare 2.wav"          # the name says what it is
+    assert first.json()["analysis_status"] == "analysed"
+    assert (workspace.samples_dir / "Desk Snare 2.wav").exists()
+    assert send("other name.wav", f.read_bytes()).json()["id"] == first.json()["id"]   # not twice
+    make_wav(f, freq=200)
+    assert send("Desk Snare 2.wav", f.read_bytes()).json()["filename"] == "Desk Snare 2 (2).wav"
+    assert send("../../out.wav", b"RIFF-x").json()["relative_path"] == "samples/out.wav"
+    assert send("font.sf2", b"RIFF-sf2-dummy").json()["asset_type"] == "soundfont"
+    assert send("virus.exe", b"x").status_code == 422
+    assert send("empty.wav", b"").status_code == 422
+    assert not list(workspace.samples_dir.glob("*.part"))
+    stats = client.post("/api/assets/rescan").json()
+    assert stats["new"] == 0 and stats["changed"] == 0
+
+
+def test_an_unchanged_file_is_not_read_again(client, workspace, monkeypatch):
+    from app.services import asset_scanner
+    make_wav(workspace.samples_dir / "kick.wav")
+    client.post("/api/assets/rescan")
+    monkeypatch.setattr(asset_scanner, "_content_hash", lambda *a: 1 / 0)
+    assert client.post("/api/assets/rescan").json()["unchanged"] == 1

@@ -3,11 +3,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api/client'
 import type { VoiceProfile } from '../api/types'
-import { Play } from 'lucide-vue-next'
+import { auditionInstrument, usePreview } from '../composables/preview'
 import { useStudioStore } from '../stores/studio'
 import { useSinger } from '../composables/singer'
 import { useVocalOptions } from '../composables/vocalOptions'
 import BaseDialog from './BaseDialog.vue'
+import PlayButton from './PlayButton.vue'
 import TrackIcon from './TrackIcon.vue'
 
 const emit = defineEmits<{ close: [] }>()
@@ -51,37 +52,7 @@ const presetOptions = computed<CatalogPreset[]>(() => {
 })
 watch(picked, () => { presetChoice.value = null })
 
-const auditioning = ref(false)
-let auditionAudio: HTMLAudioElement | null = null
-async function auditionPreset() {
-  const pc = presetChoice.value
-  const p = studio.project
-  if (!pc || !p || auditioning.value) return
-  auditioning.value = true
-  try {
-    const isKit = picked.value?.type === 'drums'
-    const notes = isKit
-      ? [36, 42, 38, 42, 36, 42, 38, 46].map((m, i) => (
-          { midi_note: m, start_beat: i * 0.5, duration_beats: 0.2, velocity: i % 2 ? 85 : 110 }))
-      : [60, 64, 67, 72].map((m, i) => (
-          { midi_note: m, start_beat: i * 0.5, duration_beats: i === 3 ? 1.5 : 0.45, velocity: 96 }))
-    const res = await fetch('/api/projects/preview/instrument', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ soundfont_asset_id: pc.asset_id, bank: pc.bank,
-                             program: pc.program, synth_patch: pc.synth_patch ?? '',
-                             is_drum_kit: isKit, bpm: 110, notes }),
-    })
-    if (!res.ok) throw new Error((await res.json()).detail ?? res.statusText)
-    auditionAudio?.pause()
-    auditionAudio = new Audio(URL.createObjectURL(await res.blob()))
-    await auditionAudio.play()
-  } catch (e) {
-    error.value = String(e)
-  } finally {
-    auditioning.value = false
-  }
-}
+const { failed } = usePreview()
 const lyricsText = ref('')
 const voice = ref('demo:female')   // a profile's id, or demo:<gender>
 const vocalGenre = ref('')   // '' = the one that fits the song
@@ -187,10 +158,9 @@ async function add() {
                 {{ o.label }}{{ o.synth_patch ? ` · ${t('addTrack.builtIn')}` : '' }}
               </option>
             </select>
-            <button v-if="presetChoice" type="button" :disabled="auditioning"
-                    :title="t('addTrack.audition')" @click="auditionPreset">
-              <Play class="icon" :size="12" /> {{ auditioning ? '…' : t('addTrack.audition') }}
-            </button>
+            <PlayButton v-if="presetChoice" :id="'add:' + presetChoice.asset_id + presetChoice.bank + presetChoice.program"
+                        :name="presetChoice.label"
+                        :source="() => auditionInstrument(presetChoice!, picked?.type === 'drums')" />
           </div>
           <span class="dim block small">{{ t('addTrack.soundHint') }}</span>
         </div>
@@ -242,7 +212,7 @@ async function add() {
           </button>
         </div>
         <div v-if="done" class="ok-box" role="status">{{ done }}</div>
-        <div v-if="error" class="err-box" role="alert">{{ error }}</div>
+        <div v-if="error || failed" class="err-box" role="alert">{{ error || failed }}</div>
       </div>
     </div>
   </BaseDialog>
