@@ -336,6 +336,7 @@ loadLibraries()
 .inspector { display: flex; gap: 16px; padding: 12px; overflow-y: auto; height: 100%; }
 .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 h3 { margin: 0; font-size: var(--font-md); }
+p { margin: 0; line-height: 1.45; }
 .small { font-size: var(--font-xs); }
 .add-fx { display: flex; gap: 6px; }
 .chain { display: flex; flex-direction: column; gap: 8px; }

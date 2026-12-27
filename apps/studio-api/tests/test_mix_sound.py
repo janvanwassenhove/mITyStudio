@@ -162,8 +162,10 @@ def test_every_vocal_sound_is_as_loud_as_the_voice_or_louder():
     assert max(out.values()) - min(out.values()) < 3, out
 
 
-def test_the_instruments_step_back_for_a_voice(workspace):
+def test_the_instruments_step_back_for_a_voice(workspace, monkeypatch):
     from app.services import preferences
+    # nothing learned yet, whatever ran before this
+    monkeypatch.setattr(preferences, "_cache", None)
     p = SongProject(title="x", style="pop")
     keys = Track(name="Keys", track_type="keys")
     p.tracks.append(keys)
@@ -178,12 +180,10 @@ def test_the_instruments_step_back_for_a_voice(workspace):
     keys.clips.append(Clip(section_id="", start_beat=0, duration_beats=4,
                            note_events=[NoteEvent(midi_note=60, start_beat=0,
                                                   duration_beats=1)]))
-    preferences._cache = None
     for _ in range(20):
         preferences.observe(p)
         mixing.apply_default_mix(p)
     assert abs(keys.volume / alone - mixing.duck(p, "keys")) < 0.02
-    preferences._cache = None
 
 
 def test_one_peak_does_not_turn_a_track_down(workspace):
