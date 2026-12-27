@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import type { VoiceProfile } from '../api/types'
 import { Play } from 'lucide-vue-next'
 import { useStudioStore } from '../stores/studio'
+import { useSinger } from '../composables/singer'
 import { useVocalOptions } from '../composables/vocalOptions'
 import BaseDialog from './BaseDialog.vue'
 import TrackIcon from './TrackIcon.vue'
@@ -18,11 +19,16 @@ interface InstrumentCard {
 }
 
 // labels/blurbs live in the locale files under addTrack.inst.<type>
-const INSTRUMENTS: InstrumentCard[] = [
+const ALL: InstrumentCard[] = [
+  { type: 'band' },
   { type: 'drums' }, { type: 'bass' }, { type: 'guitar' }, { type: 'keys' },
   { type: 'synth' }, { type: 'strings' }, { type: 'brass' },
   { type: 'lead_vocal' }, { type: 'sample' },
 ]
+// one band per song, and it plays with the same model that sings
+const { status: singer } = useSinger()
+const INSTRUMENTS = computed(() => ALL.filter((c) => c.type !== 'band' || (singer.value?.installed
+  && !studio.project?.tracks.some((tr) => tr.track_type === 'band'))))
 
 const label = (c: InstrumentCard) => t(`addTrack.inst.${c.type}.label`)
 
@@ -115,7 +121,7 @@ async function add() {
     const res = await api.post<{ track_name: string; applied: string[]; errors: string[] }>(
       `/projects/${p.id}/tracks/quick-add`, {
         track_type: picked.value.type,
-        generate: picked.value.type === 'sample' ? false : generate.value,
+        generate: ['sample', 'band'].includes(picked.value.type) ? false : generate.value,
         soundfont_asset_id: presetChoice.value?.asset_id ?? null,
         bank: presetChoice.value?.bank ?? null,
         program: presetChoice.value?.program ?? null,
@@ -158,7 +164,8 @@ async function add() {
 
       <!-- step 2: options -->
       <div v-else class="options">
-        <label v-if="picked.type !== 'sample'" class="opt-row">
+        <p v-if="picked.type === 'band'" class="dim small">{{ t('band.explain') }}</p>
+        <label v-else-if="picked.type !== 'sample'" class="opt-row">
           <input type="checkbox" v-model="generate" />
           <span>
             <strong>{{ t('addTrack.writeForMe') }}</strong>

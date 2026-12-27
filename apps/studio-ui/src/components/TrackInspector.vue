@@ -8,11 +8,13 @@ import { useStudioStore } from '../stores/studio'
 import { confirmAction } from '../composables/confirm'
 import { useSinger } from '../composables/singer'
 import { useVocalOptions } from '../composables/vocalOptions'
+import { usePlaybackStore } from '../stores/playback'
 import SamplePicker from './SamplePicker.vue'
 import InstrumentPicker from './InstrumentPicker.vue'
 
 const { t, te } = useI18n()
 const studio = useStudioStore()
+const playback = usePlaybackStore()
 const { status: singer } = useSinger()
 
 const track = computed(() =>
@@ -23,7 +25,8 @@ const profiles = ref<VoiceProfile[]>([])
 const isVocal = computed(() => track.value != null &&
   ['lead_vocal', 'backing_vocal'].includes(track.value.track_type))
 const isInstrument = computed(() => track.value != null &&
-  !['sample', 'lead_vocal', 'backing_vocal'].includes(track.value.track_type))
+  !['sample', 'lead_vocal', 'backing_vocal', 'band'].includes(track.value.track_type))
+const isBand = computed(() => track.value?.track_type === 'band')
 
 async function loadLibraries() {
   void api.get<Spec>('/settings/effect-params').then((x) => { spec.value = x })
@@ -50,6 +53,15 @@ function setVoice(v: string) {
 }
 
 const save = () => studio.queueSave()
+
+/** Another performance of the same parts. */
+async function playAgain() {
+  const tr = track.value
+  if (!tr) return
+  tr.band_take = (tr.band_take ?? 0) + 1
+  await studio.saveProject()
+  playback.singNow()
+}
 
 // --- how the voice sings and sounds ----------------------------------------
 const vocalOptions = useVocalOptions()
@@ -192,6 +204,20 @@ loadLibraries()
       <InstrumentPicker v-if="isInstrument" :key="track.id" :track="track" @picked="save" />
 
       <SamplePicker v-if="track.track_type === 'sample'" :key="track.id" :track="track" @picked="save" />
+
+      <template v-if="isBand">
+        <p class="dim small">{{ t('band.explain') }}</p>
+        <p v-if="singer && !singer.installed" class="warn-box small">{{ t('band.notInstalled') }}
+          <RouterLink to="/voices">{{ t('nav.voices') }}</RouterLink></p>
+        <label class="field">{{ t('band.words') }}
+          <input v-model.lazy="track.band_words" maxlength="160" :placeholder="t('band.wordsExample')" @change="save" />
+          <span class="dim small">{{ t('band.wordsHint') }}</span>
+        </label>
+        <div class="field">
+          <button :disabled="playback.singing" @click="playAgain">{{ t('band.again') }}</button>
+          <span class="dim small">{{ t('band.againHint') }}</span>
+        </div>
+      </template>
 
       <template v-if="isVocal">
         <label class="field">{{ t('inspector.singingVoice') }}

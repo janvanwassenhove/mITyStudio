@@ -61,11 +61,12 @@ export default {
     label: 'Lecture et tempo', tempo: 'Tempo (BPM)', more: 'Mesure, règle et métronome',
     timeSig: 'Mesure', ruler: 'Règle en', rulerBars: 'mesures', rulerSeconds: 'secondes',
     songs: 'Chansons', singing: 'chant en cours… {pct} %',
-    singingTip: 'La voix s’ajoute dès qu’elle est chantée. Vous pouvez continuer à travailler et à écouter.',
-    stopSinging: 'Arrêter le chant',
-    stopSingingTip: 'Arrêter la création du chant. La voix existante reste.',
-    singNow: 'Chanter maintenant',
-    singNowTip: 'Vous avez arrêté le chant. Cliquez pour créer le chant quand même.',
+    singingTip: 'Vous l’entendrez dès que c’est prêt. Vous pouvez continuer à travailler et à écouter.',
+    stopSinging: 'Interrompre ceci',
+    stopSingingTip: 'Arrêter la création du chant ou du groupe. Ce qui existait déjà reste.',
+    singNow: 'Créer maintenant',
+    singNowTip: 'Vous avez arrêté le chant ou le groupe. Cliquez pour les créer quand même.',
+    bandPlays: 'le groupe joue… {pct} %',
   },
   ctx: {
     rename: 'Renommer…', renamePrompt: 'Nouveau nom :', duplicate: 'Dupliquer',
@@ -195,6 +196,9 @@ export default {
       },
       sample: {
         label: 'Samples', blurb: 'Piste vide — déposez des boucles depuis le navigateur Samples',
+      },
+      band: {
+        label: 'Groupe live', blurb: 'Joue vos parties comme un vrai enregistrement',
       },
     },
     writeForMe: 'Écrire la partie pour moi',
@@ -610,5 +614,15 @@ export default {
       rock: 'Rock, un peu brut', hiphop: 'Hip-hop, en avant', hall: 'Grande salle',
       autotune: 'Effet autotune', telephone: 'Au téléphone',
     },
+  },
+  band: {
+    explain: 'Un groupe joue les instruments de ce morceau comme un vrai enregistrement, dans son genre. Les instruments séparés restent tels qu’ils sont écrits, mais vous ne les entendez plus. Coupez cette piste pour les réentendre. Dans l’enregistrement, on ne peut pas monter un seul instrument.',
+    notInstalled: 'Le groupe joue avec la voix chantée, qui n’est pas encore installée. Installez-la ici :',
+    words: 'Quel son souhaitez-vous ?', wordsExample: 'small acoustic, brushes, warm',
+    wordsHint: 'Facultatif. Les mots anglais fonctionnent le mieux. Vous l’entendrez à la prochaine lecture.',
+    again: 'Rejouer autrement',
+    againHint: 'Les mêmes parties dans une autre interprétation. Cela prend quelques minutes.',
+    laneTip: 'l’enregistrement suit les instruments ci-dessous',
+    notYet: 'Pas encore joué. Lancez la lecture : vous entendez les instruments séparés jusqu’à ce que le groupe soit prêt.',
   },
 }

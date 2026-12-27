@@ -20,12 +20,12 @@ from pydantic import BaseModel, Field
 from ..config import get_config
 from ..db import get_db
 from ..models.song import SongProject, new_id, now_iso
-from . import asset_repo, project_repo, vocal_engine
-from .audio_io import AudioReadError, read_audio, resample_linear, to_stereo, write_wav
+from . import asset_repo, live_band, project_repo, vocal_engine
+from .audio_io import AudioReadError, write_wav
 from .capabilities import ffmpeg_path
 from .render import sample_renderer, soundfont_renderer
 from .render.effects import apply_effect_chain, limit, loudness
-from .render.stem_effects import stem_as_heard
+from .render.stem_effects import track_audio
 from .render.soundfont_renderer import SAMPLE_RATE, track_fingerprint
 
 log = logging.getLogger(__name__)
@@ -65,7 +65,8 @@ def list_jobs(project_id: str) -> list[ExportJob]:
 def ensure_stems(project: SongProject, job: ExportJob,
                  vocals: bool = True) -> bool:
     """Render missing/stale stems where safe; collect warnings/errors.
-    Returns whether there is still something to sing (vocals=False)."""
+    vocals=False leaves out what takes minutes: the singing and the played
+    band. Returns whether there is still something of that to do."""
     cfg = get_config()
 
     def stale(track, stem_type) -> bool:
@@ -94,11 +95,18 @@ def ensure_stems(project: SongProject, job: ExportJob,
 
     singers = [t for t in project.tracks
                if t.track_type in ("lead_vocal", "backing_vocal")]
+    if not vocals and (live_band.needs_render(project)
+                       or any(vocal_engine.needs_render(project, t)
+                              for t in singers)):
+        return True
+    if vocals:
+        r = live_band.render(project)
+        job.warnings.extend(r["warnings"])
+        job.errors.extend(r["errors"])
+        if r["stopped"]:
+            return True
     if not singers:
         return False
-    if not vocals and any(vocal_engine.needs_render(project, t)
-                          for t in singers):
-        return True
     # also when there is nothing to sing: it says why, and times the words
     r = vocal_engine.render_vocal_stems(project)
     job.warnings.extend(r["warnings"])
@@ -112,8 +120,11 @@ def mixdown(project: SongProject, job: ExportJob) -> np.ndarray:
     master = np.zeros((total, 2), dtype=np.float32)
     any_solo = any(t.solo for t in project.tracks)
     mixed_count = 0
+    played = live_band.replaced(project)
 
     for track in project.tracks:
+        if track.id in played:
+            continue            # the band plays this part
         audible = track.solo if any_solo else not track.mute
         if not audible:
             job.warnings.append(f"track {track.name!r} excluded "
@@ -130,18 +141,11 @@ def mixdown(project: SongProject, job: ExportJob) -> np.ndarray:
                 job.errors.append(f"stem missing on disk: {stem.path}")
                 continue
             try:
-                path, fx_warnings = stem_as_heard(project, track, stem)
-                data, rate = read_audio(path)
+                data, fx_warnings = track_audio(project, track, stem)
             except AudioReadError as e:
                 job.errors.append(str(e))
                 continue
-            data = resample_linear(to_stereo(data), rate, SAMPLE_RATE)
             job.warnings.extend(f"{track.name}: {w}" for w in fx_warnings)
-            # volume + constant-power pan
-            data = data * track.volume
-            angle = (np.clip(track.pan, -1, 1) + 1) * np.pi / 4
-            data[:, 0] *= np.cos(angle) * np.sqrt(2)
-            data[:, 1] *= np.sin(angle) * np.sqrt(2)
             # align to project duration
             if len(data) < total:
                 data = np.vstack([data, np.zeros((total - len(data), 2), np.float32)])
@@ -216,8 +220,8 @@ def export_mix(project: SongProject, formats: list[str],
         job.warnings.extend(project_repo.validate_references(project))
 
         if ensure_stems(project, job):
-            job.warnings.append("singing was stopped, so this mix does not "
-                                "have the latest vocals")
+            job.warnings.append("singing or playing was stopped, so this mix "
+                                "does not have the latest vocals or band")
         master = mixdown(project, job)
 
         out_dir = cfg.exports_dir / project.id

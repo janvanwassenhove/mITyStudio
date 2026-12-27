@@ -432,9 +432,13 @@ def _run(job: dict, project_id: str, prompt: str, language: str) -> None:
         # flag a problem — so a structurally fine song got no mix and no
         # ending, which is why generated songs stopped dead at the last bar.
         _set(job, stage="mixing", progress=0.65)
-        from . import mixing, transitions
+        from . import live_band, mixing, transitions
         job.setdefault("log", []).extend(transitions.apply_transitions(project))
         job.setdefault("log", []).extend(mixing.finalize_song(project))
+        if live_band.suits(project) and live_band.players(project) \
+                and live_band.band_track(project) is None:
+            # plays when the user presses play; the parts sound until then
+            live_band.add(project)
         project_repo.save_project(project)
 
         # render the instrument stems NOW: the waveform cache this fills is

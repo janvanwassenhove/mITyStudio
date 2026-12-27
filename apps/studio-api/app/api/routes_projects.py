@@ -294,7 +294,7 @@ def quick_add_track(project_id: str, req: QuickAddTrackRequest) -> dict:
         project_repo.save_project(project)
         if not is_vocal and req.generate:
             trk = next((t for t in project.tracks if t.name == name), None)
-            if trk is not None:
+            if trk is not None and req.track_type in _GENERATOR_FOR_TYPE:
                 ai_refining = _refine_part_in_background(
                     project.id, trk.id, req.track_type)
     return {"track_name": name,

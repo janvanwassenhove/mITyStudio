@@ -49,7 +49,20 @@ _ROLE = {
     "synth":        {"vol": 0.72, "pan": True},
     "fx":           {"vol": 0.6,  "pan": True},
     "sample":       {"vol": 0.82, "pan": True},
+    "band":         {"vol": 1.0,  "pan": False},
 }
+# Under a lead voice the instruments step back, or the words drown.
+_DUCK = 0.78
+
+
+def duck(project: SongProject, track_type: str) -> float:
+    """How far this kind of track steps back in this song (1 = not)."""
+    if track_type in ("lead_vocal", "backing_vocal", "band") \
+            or not any(t.track_type == "lead_vocal" for t in project.tracks):
+        return 1.0
+    return _DUCK
+
+
 # gentle spread positions handed out to pannable tracks in turn
 _PAN_SLOTS = [-0.35, 0.35, -0.2, 0.2, -0.5, 0.5]
 
@@ -104,7 +117,8 @@ def apply_default_mix(project: SongProject) -> list[str]:
         if role is None:
             continue
         from . import preferences
-        t.volume = preferences.role_volume(t.track_type, role["vol"])
+        t.volume = round(preferences.role_volume(t.track_type, role["vol"])
+                         * duck(project, t.track_type), 4)
         if role["pan"]:
             t.pan = _PAN_SLOTS[pan_i % len(_PAN_SLOTS)]
             pan_i += 1
@@ -125,7 +139,8 @@ def apply_default_mix(project: SongProject) -> list[str]:
                          + (f", +{len(t.effects.effects) - len(kept)} fx"
                             if len(t.effects.effects) > len(kept) else ""))
     # keep headroom for the limiter: master a touch below unity on big mixes
-    audible = sum(1 for t in project.tracks if t.track_type in _ROLE)
+    audible = sum(1 for t in project.tracks
+                  if t.track_type in _ROLE and t.track_type != "band")
     project.mix_settings.master_volume = 0.9 if audible >= 5 else 1.0
     project.mix_settings.limiter = True
     return log_lines

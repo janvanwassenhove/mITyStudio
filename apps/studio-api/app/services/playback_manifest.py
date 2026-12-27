@@ -5,7 +5,7 @@ import json
 
 from ..config import get_config
 from ..models.song import SongProject
-from . import timing
+from . import live_band, timing
 
 
 def _waveform_metadata(project: SongProject) -> list[dict]:
@@ -69,7 +69,10 @@ def build_manifest(project: SongProject) -> dict:
         "sections": sections,
         "tracks": tracks,
         "clips": clips,
-        "stems": [s.model_dump() for s in project.stems],
+        # a band recording of an older version of the song would play next to
+        # what is written now; the written parts sound until it is played again
+        "stems": [s.model_dump() for s in project.stems
+                  if s.stem_type != "band" or live_band.is_fresh(project)],
         "waveform_metadata": _waveform_metadata(project),
         "midi_note_metadata": midi_notes,
         "lyrics_alignment": load_lyrics_alignment(project.id),

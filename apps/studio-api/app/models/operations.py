@@ -32,6 +32,7 @@ OperationType = Literal[
     "glue_sections",
     "create_vocal_track",
     "assign_voice_profile", "sing_again", "set_vocal_style",
+    "play_with_band",
     "render_stems", "render_mix",
 ]
 
@@ -179,6 +180,14 @@ OP_REGISTRY: dict[str, dict[str, str]] = {
         "use": "the user dislikes how a line was SUNG: another take with the "
                "same words and melody. For other words use rewrite_lyrics, "
                "for another tune generate_melody"},
+    "play_with_band": {
+        "params": "on (true|false), sound? (a few English words about how it "
+                  "should sound), again? (true = another performance)",
+        "use": "a band plays the written instrument parts as one real "
+               "recording in the genre of the song, instead of separate MIDI "
+               "instruments. Write and mix the parts as usual: the band "
+               "follows them. Its instruments cannot be balanced or given "
+               "effects one by one; when the user wants that, turn it off"},
     "render_stems": {
         "params": "(none)",
         "use": "rarely needed — rendering happens automatically on play"},

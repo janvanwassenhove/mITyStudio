@@ -39,7 +39,7 @@ SILENT_FOR = 20 * 60      # seconds without a sign of life: stop the worker
 # the delivery setting of the track, as words in the model's description
 MOODS = {"sing": "", "soft": "soft breathy intimate delivery",
          "powerful": "powerful belted energetic delivery",
-         "rap": "rhythmic rap delivery"}
+         "rap": "fast rhythmic spoken rap flow, talking, not singing"}
 
 _one_at_a_time = threading.Lock()
 _progress: dict = {"active": False, "stage": "", "value": 0.0}
@@ -511,6 +511,8 @@ def job_of(project: SongProject, ph: Phrase, take: int, s: Setup) -> dict:
            "notes": ph.relative_notes(), "mood": s.mood, "gender": s.gender}
     if take:
         job["take"] = take
+    if s.mood == MOODS["rap"]:
+        job["spoken"] = True
     if s.style:
         job["style"] = s.style
     key = hashlib.sha256(json.dumps(

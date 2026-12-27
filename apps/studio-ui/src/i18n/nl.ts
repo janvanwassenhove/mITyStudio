@@ -60,11 +60,12 @@ export default {
     label: 'Afspelen en tempo', tempo: 'Tempo (BPM)', more: 'Maatsoort, liniaal en metronoom',
     timeSig: 'Maatsoort', ruler: 'Liniaal in', rulerBars: 'maten', rulerSeconds: 'seconden',
     songs: 'Nummers', singing: 'aan het zingen… {pct}%',
-    singingTip: 'De stem komt erbij zodra ze gezongen is. Je kunt gewoon verder werken en luisteren.',
-    stopSinging: 'Stop met zingen',
-    stopSingingTip: 'Stop met het maken van de zang. De stem die er al was, blijft.',
-    singNow: 'Nu zingen',
-    singNowTip: 'Je hebt het zingen gestopt. Klik om de zang alsnog te maken.',
+    singingTip: 'Je hoort het zodra het klaar is. Je kunt gewoon verder werken en luisteren.',
+    stopSinging: 'Hiermee stoppen',
+    stopSingingTip: 'Stop met het maken van de zang of de band. Wat er al was, blijft.',
+    singNow: 'Nu maken',
+    singNowTip: 'Je hebt de zang of de band gestopt. Klik om ze alsnog te maken.',
+    bandPlays: 'de band speelt het in… {pct}%',
   },
   ctx: {
     rename: 'Hernoemen…', renamePrompt: 'Nieuwe naam:', duplicate: 'Dupliceren',
@@ -192,6 +193,9 @@ export default {
       },
       sample: {
         label: 'Samples', blurb: 'Lege baan — sleep loops uit de Samples-browser',
+      },
+      band: {
+        label: 'Live band', blurb: 'Speelt je partijen als één echte opname',
       },
     },
     writeForMe: 'Schrijf de partij voor mij',
@@ -595,5 +599,15 @@ export default {
       rock: 'Rock, rauw randje', hiphop: 'Hiphop, vooraan', hall: 'Grote zaal',
       autotune: 'Autotune-effect', telephone: 'Door de telefoon',
     },
+  },
+  band: {
+    explain: 'Een band speelt de instrumenten van dit nummer in als één echte opname, in het genre van het nummer. De losse instrumenten blijven staan zoals ze geschreven zijn, maar je hoort ze niet meer. Demp dit spoor om ze weer te horen. In de opname kun je één instrument niet apart harder zetten.',
+    notInstalled: 'De band speelt met de zangstem, en die is nog niet geïnstalleerd. Installeer ze hier:',
+    words: 'Hoe moet het klinken?', wordsExample: 'small acoustic, brushes, warm',
+    wordsHint: 'Niet verplicht. Engelse woorden werken het best. Je hoort het als je weer op afspelen drukt.',
+    again: 'Speel het opnieuw',
+    againHint: 'Dezelfde partijen in een andere uitvoering. Dat duurt een paar minuten.',
+    laneTip: 'de opname volgt de instrumenten hieronder',
+    notYet: 'Nog niet ingespeeld. Druk op afspelen: je hoort de losse instrumenten tot de band klaar is.',
   },
 }

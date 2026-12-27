@@ -141,7 +141,7 @@ def generate_drums(project: SongProject, section: Section) -> Clip:
     hat_step = _hat_subdivision(prof, bpm, energy)
     # tempo-aware fill density: very fast songs fill half as often
     fill_every = 8 if bpm >= 168 else 4
-    quiet = groove in ("sparse", "bossa", "reggae")
+    quiet = groove in ("sparse", "bossa", "reggae", "swing")
 
     for bar in range(section.length_bars):
         base = bar * bpb
@@ -165,15 +165,21 @@ def generate_drums(project: SongProject, section: Section) -> Clip:
             hit(SNARE, base + 3, 102)
         elif groove == "swing":
             # ride swing pattern, cross-stick on 2 & 4, feathered kick
+            # "ding, ding-a-ding": the skip note comes after 2 and 4 only
             for b in range(int(bpb)):
-                hit(RIDE, base + b, 88)
-                hit(RIDE, base + b + 0.5 + prof.swing, 66)
-            hit(RIM, base + 1, 78)
-            hit(RIM, base + 3, 80)
-            hit(HAT_PEDAL, base + 1, 60)
-            hit(HAT_PEDAL, base + 3, 60)
-            if rng.random() < 0.3:
-                hit(KICK, base + rng.choice([0.0, 2.0]), 55)
+                hit(RIDE, base + b, 92 if b % 2 else 80)
+                if b % 2:
+                    hit(RIDE, base + sw(b + 0.5), 62)
+                    hit(HAT_PEDAL, base + b, 72)
+                hit(KICK, base + b, 34)
+            if energy <= 0.6:
+                hit(RIM, base + bpb - 1, 66)
+            else:       # the snare talks back, never twice the same
+                for b in (0.5, 1.5, 2.5, 3.5):
+                    if b < bpb and rng.random() < 0.28:
+                        hit(SNARE, base + sw(b), rng.randint(44, 74), 0.1)
+                if rng.random() < 0.25:
+                    hit(KICK, base + sw(3.5 if bpb >= 4 else 1.5), 84)
         elif groove == "bossa":
             # surdo-style kick: 1 and the "and of 2", repeated on 3
             hit(KICK, base + 0, 98, j=0.006)
@@ -267,7 +273,10 @@ def generate_drums(project: SongProject, section: Section) -> Clip:
 
         # fills: snare/tom run over the last beat of every fill bar
         if is_fill_bar:
-            if quiet:   # gentle two-note fill for laid-back grooves
+            if groove == "swing":       # a soft triplet across the drums
+                for i, n in enumerate((SNARE, TOM_HI, TOM_LO)):
+                    hit(n, base + fill_start + i / 3, 66 + i * 8, 0.2)
+            elif quiet:   # gentle two-note fill for laid-back grooves
                 hit(SNARE, base + fill_start, 72, 0.2)
                 hit(TOM_LO, base + fill_start + 0.5, 78, 0.3)
             else:
@@ -444,6 +453,8 @@ def _chord_part(prof: GenreProfile, part: str) -> tuple[str, int]:
         return "stab", 5
     if part == "guitar" and style in ("keys", "pad"):
         return ("quarters" if prof.groove == "swing" else "strum"), -5
+    if prof.groove == "swing" and part in ("keys", ""):
+        return "swing", 0
     if part in ("keys", "synth") and style == "power":
         return "keys", 0
     if part == "keys" and style in ("strum", "skank"):
@@ -525,6 +536,24 @@ def generate_chords(project: SongProject, section: Section,
                 for j, n in enumerate(voiced):
                     _note(notes, n, base + b + j * 0.008, dur,
                           84 - j * 3 + int(10 * energy), rng, length, 0.008)
+        elif style == "swing":
+            # jazz piano: short chords around the beat, room for the others
+            voiced = _voice_chord(chord, prev_voicing, center=62 + shift)
+            prev_voicing = voiced
+            late = 0.5 + prof.swing
+            for b, dur in rng.choice((
+                    [(0.0, 0.9), (1 + late, 0.35)],             # Charleston
+                    [(late, 0.35), (2 + late, 0.6)],
+                    [(1.0, 0.4), (2 + late, 0.9)],
+                    [(1 + late, 1.2), (3 + late, 0.3)],
+                    [(0.0, 0.35), (1 + late, 0.35), (3.0, 0.5)])
+                    if energy >= 0.4 else ([(0.0, bpb * 0.9)],
+                                           [(late, bpb * 0.7)])):
+                if b >= bpb:
+                    continue
+                for j, n in enumerate(voiced):
+                    _note(notes, n, base + b + j * 0.006, dur,
+                          76 - j * 2 + int(16 * energy), rng, length, 0.01)
         elif style == "quarters":
             # swing guitar: a short, soft chord on every beat, 2 and 4 louder
             voiced = _voice_chord(chord, prev_voicing, center=60 + shift)
@@ -608,7 +637,8 @@ def _vocal_step(bpm: float, pace: float) -> float:
 
 def _sung_rhythm(stresses: list[bool], step: float, room: float,
                  tempo_beats: float, hold: float,
-                 rng: random.Random) -> list[tuple[float, float]]:
+                 rng: random.Random, syncopate: bool = False
+                 ) -> list[tuple[float, float]]:
     """(onset, length) in beats per syllable, from the start of the phrase.
 
     Speech rhythm on a musical grid: stressed syllables fall on the strong
@@ -628,6 +658,14 @@ def _sung_rhythm(stresses: list[bool], step: float, room: float,
             break
         size[g] += 2
     lead = first + first % 2            # weak syllables before the first beat
+    if syncopate:
+        # a full line of rap: some words come a step early, still on the grid
+        for g in order:
+            weak = [*at[1:], n][g] - at[g] - 1
+            if (lead + sum(size)) * step <= room:
+                break
+            if size[g] > weak + 1:
+                size[g] -= 1
     units: list[tuple[float, float]] = [(lead - first + i, 1)
                                         for i in range(first)]
     pos = lead
@@ -690,8 +728,8 @@ def generate_vocal_melody(project: SongProject, section: Section,
     words ask for one, breathe halfway when there is room, and end on a held
     note. The tune of a line depends on the kind of section, not on the
     section itself: a chorus that returns is the same tune, which is what a
-    listener expects (and it is sung only once). Rap keeps a tight, nearly
-    monotone flow instead."""
+    listener expects (and it is sung only once). Rap has the same feeling for
+    the words, at the speed and with the small range of talking."""
     bpb = project.beats_per_bar
     length = section.length_bars * bpb
     scale = scale_notes(project.key)
@@ -709,7 +747,7 @@ def generate_vocal_melody(project: SongProject, section: Section,
     center = 65 if section.energy > 0.6 else 62
     pace = max(pace, 0.5)
     language = lyric_text.resolve_lyrics_language(project)
-    step = _vocal_step(project.bpm, pace)
+    step = _vocal_step(project.bpm, pace * (0.5 if rap else 1.0))
     beat_s = 60 / project.bpm
     kind = _vocal_kind(section)
     # every scale note a melody may use, low to high
@@ -734,28 +772,12 @@ def generate_vocal_melody(project: SongProject, section: Section,
             - line_start
         n = len(syls)
 
-        if rap:
-            # rap: 1-3 pitches around the root, rhythm carries everything
-            usable = room - min(1.0, room * 0.08)
-            dur = max(min(usable / n, 1.0 * pace),
-                      min(0.35 * pace, usable / n))
-            durs = [dur] * (n - 1) + [min(dur * 2.2, usable - dur * (n - 1))]
-            chord = chords[int(line_start // bpb) % len(chords)]
-            root = _nearest_octave(chord[0], center)
-            beat = line_start
-            for i, syl in enumerate(syls):
-                pitch = root + rng.choice([0, 0, 0, 2, -1]) if i % 4 else root
-                _note(notes, pitch, beat, durs[i] * 0.92,
-                      104 if i % 2 == 0 else 92, rng, length, 0.01,
-                      syllable=syl)
-                beat += durs[i]
-            continue
-
         stresses = lyric_text.line_stresses(line, language)
         if len(stresses) != n:
             stresses = [i % 2 == 0 for i in range(n)]
-        # about 0.42 s per syllable on average, held notes not counted
-        rate = 0.42 * pace / beat_s
+        # about 0.42 s per syllable on average, held notes not counted;
+        # rap goes at the speed of talking
+        rate = (0.21 if rap else 0.42) * pace / beat_s
         # one breath of singing, or two halves when the bars leave room for it
         cut = _split_line(line, stresses) if n >= 6 \
             and room >= 1.7 * (n * rate + 1.5 / beat_s) else 0
@@ -773,14 +795,17 @@ def generate_vocal_melody(project: SongProject, section: Section,
                     - line_start + 0.35 / beat_s
                 offset = min(offset, math.ceil(free / strong) * strong)
                 space = room - offset
-            breath = min(max(0.35 / beat_s, space * 0.12), space * 0.3)
+            breath = min(max(0.35 / beat_s, space * 0.12), space * 0.3) \
+                if not rap else min(0.12 / beat_s, space * 0.1)
             # with bars to spare the words are drawn out instead of leaving
             # a hole in the middle of the song
-            hold = (2.0 if last else 1.4) / beat_s
+            hold = (0.4 if rap else 2.0 if last else 1.4) / beat_s
             slow = max(rate, min(1.7 * rate,
                                  (0.8 * space - hold) / max(b - a, 1)))
+            if rap:
+                slow = min(slow, 1.2 * rate)
             rhythm = _sung_rhythm(stresses[a:b], step, space - breath, slow,
-                                  hold, rng)
+                                  hold, rng, syncopate=rap)
             # the tune: from a chord note up to a high point past the middle,
             # and down again; the line ends open or, every second line, home
             def chord_at(beat: float) -> list[int]:
@@ -812,7 +837,18 @@ def generate_vocal_melody(project: SongProject, section: Section,
                 # small steps are what makes a tune singable
                 near = [m for m in choice if abs(m - pitch) <= 5] or \
                     [min(choice, key=lambda m: abs(m - pitch))]
-                if k:
+                if rap:
+                    # talking on the beat: weight on the words that matter,
+                    # and the voice drops where a sentence ends
+                    pitch = _nearest_octave(scale[0], center - 5)
+                    if k == size - 1 and last:
+                        pitch -= 3
+                    elif stresses[a + k]:
+                        pitch += rng.choice([2, 3, 3, 4] if k == peak
+                                            else [1, 2, 2])
+                    else:
+                        pitch += rng.choice([-1, 0, 0])
+                elif k:
                     pitch = min(near, key=lambda m: (abs(m - goal), m))
                 start = swung(beat)
                 _note(notes, pitch, start, (swung(beat + dur) - start) * 0.95,

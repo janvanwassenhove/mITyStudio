@@ -79,10 +79,10 @@ def test_vocal_melody_one_note_per_syllable(workspace):
         for a, b in zip(notes, notes[1:]):
             assert b.start_beat >= a.start_beat
         assert notes[-1].start_beat + notes[-1].duration_beats <= 32.01
-    # rap stays in a tight pitch range
+    # rap stays within the range of talking
     rap_clip = generate_vocal_melody(project, section, lines, rap=True)
     pitches = [n.midi_note for n in rap_clip.note_events]
-    assert max(pitches) - min(pitches) <= 4
+    assert max(pitches) - min(pitches) <= 7
 
 
 def test_sing_lyrics_endpoint(client, workspace):

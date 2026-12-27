@@ -12,6 +12,7 @@ export const TRACK_COLORS: Record<string, string> = {
   lead_vocal: '#ff7eb6',
   backing_vocal: '#c792ea',
   fx: '#8d96a8',
+  band: '#ff9e6d',
 }
 
 export function trackColor(trackType: string): string {

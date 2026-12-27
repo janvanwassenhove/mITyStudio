@@ -9,7 +9,8 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 TrackType = Literal["drums", "bass", "guitar", "keys", "synth", "strings",
-                    "brass", "sample", "lead_vocal", "backing_vocal", "fx"]
+                    "brass", "sample", "lead_vocal", "backing_vocal", "fx",
+                    "band"]
 
 INSTRUMENT_TRACK_TYPES = {"drums", "bass", "guitar", "keys", "synth",
                           "strings", "brass", "fx"}
@@ -132,6 +133,10 @@ class Track(BaseModel):
     vocal_tune: float = Field(default=0.0, ge=0.0, le=1.0)
     # the ready-made vocal sound that set the effects (services/vocal_sounds.py)
     vocal_sound: str = ""
+    # band track (services/live_band.py): extra words about the sound, and
+    # which performance (raised by "play it again")
+    band_words: str = Field(default="", max_length=160)
+    band_take: int = 0
 
 
 class Section(BaseModel):
@@ -180,7 +185,7 @@ class MixSettings(BaseModel):
 class StemRef(BaseModel):
     """A rendered stem registered on the project."""
     track_id: str
-    stem_type: Literal["instrument", "sample", "vocal"]
+    stem_type: Literal["instrument", "sample", "vocal", "band"]
     path: str                 # relative to workspace root
     asset_id: str | None = None
     rendered_at: str = Field(default_factory=now_iso)

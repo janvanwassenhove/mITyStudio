@@ -169,7 +169,7 @@ async function removeTrack(trackId: string) {
 const color = (t: string) => TRACK_COLORS[t] ?? TRACK_COLORS.fx
 
 const mtrackLaneTip = (type: string) =>
-  type === 'sample' ? '' : t('timeline.laneTip')
+  type === 'band' ? t('band.laneTip') : type === 'sample' ? '' : t('timeline.laneTip')
 
 // ------- precomputed layout (rebuilt only when manifest/zoom change) -------
 interface NoteRect { x: number; y: number; w: number; o: number }
@@ -177,7 +177,7 @@ interface ClipLayout {
   clipId: string; type: string; x: number; w: number
   notes: NoteRect[]; wavePath: string | null
 }
-interface TrackLayout { track: { track_id: string; name: string; track_type: string }; clips: ClipLayout[] }
+interface TrackLayout { track: { track_id: string; name: string; track_type: string }; clips: ClipLayout[]; recorded: boolean; wave: string | null }
 
 function wavePathFor(peaks: number[], w: number, h: number): string {
   const mid = h / 2
@@ -246,7 +246,10 @@ const layout = computed<TrackLayout[]>(() => {
         }
         return { clipId: c.clip_id, type: c.clip_type, x: c.start_beat * ppb, w, notes, wavePath }
       })
-    return { track: t, clips }
+    // a band recording has no clips: it runs along with the whole song
+    const recorded = t.track_type === 'band' && m.stems.some((s) => s.track_id === t.track_id)
+    const whole = recorded ? waveByTrack.get(t.track_id) : null
+    return { track: t, clips, recorded, wave: whole ? wavePathFor(whole.peaks, 200, noteH) : null }
   })
 })
 
@@ -550,7 +553,7 @@ async function createClipAt(trackId: string, beat: number) {
   const m = manifest.value
   if (!p || !m) return
   const track = p.tracks.find((x) => x.id === trackId)
-  if (!track || track.track_type === 'sample') return   // samples come from the browser
+  if (!track || ['sample', 'band'].includes(track.track_type)) return   // samples come from the browser
   const clip: Clip = {
     id: uid(), section_id: '', clip_type: 'midi',
     start_beat: beat, duration_beats: m.beats_per_bar * 4, note_events: [],
@@ -565,14 +568,14 @@ async function createClipAt(trackId: string, beat: number) {
 }
 
 function laneDblClick(e: MouseEvent, mtrack: { track_id: string; track_type: string }) {
-  if (mtrack.track_type === 'sample') return
+  if (['sample', 'band'].includes(mtrack.track_type)) return
   void createClipAt(mtrack.track_id, laneBeat(e, e.currentTarget as HTMLElement))
 }
 
 function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string }) {
   if ((e.target as HTMLElement).closest('.clip')) return   // clips have their own
   e.preventDefault()
-  if (mtrack.track_type === 'sample') return
+  if (['sample', 'band'].includes(mtrack.track_type)) return
   const beat = laneBeat(e, e.currentTarget as HTMLElement)
   openMenu(e, [
       { label: t('ctx.addClipHere'),
@@ -654,7 +657,7 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
         </div>
         <!-- track lanes -->
         <div v-for="tl in layout" :key="tl.track.track_id" class="row track-row"
-             :class="{ selected: studio.selectedTrackId === tl.track.track_id }"
+             :class="{ selected: studio.selectedTrackId === tl.track.track_id, played: playback.played.has(tl.track.track_id) }"
              @click="studio.selectedTrackId = tl.track.track_id">
           <div class="label track-label"
                :style="{ width: LABEL_W + 'px' }"
@@ -697,6 +700,13 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
                :title="mtrackLaneTip(tl.track.track_type)"
                @dblclick.self="laneDblClick($event, tl.track)"
                @contextmenu="laneMenu($event, tl.track)">
+            <div v-if="tl.track.track_type === 'band'" class="band-wave"
+                 :style="{ width: manifest.total_bars * manifest.beats_per_bar * pxPerBeat + 'px' }">
+              <svg v-if="tl.wave" class="notes-svg" :viewBox="`0 0 200 ${TRACK_H - 6}`" preserveAspectRatio="none" aria-hidden="true">
+                <path :d="tl.wave" :fill="color(tl.track.track_type)" opacity="0.55" />
+              </svg>
+              <span v-else-if="!tl.recorded" class="dim small">{{ $t('band.notYet') }}</span>
+            </div>
             <div
               v-for="c in tl.clips" :key="c.clipId" class="clip" role="button" tabindex="0"
               :aria-label="clipLabel(tl, c)"
@@ -782,6 +792,10 @@ function laneMenu(e: MouseEvent, mtrack: { track_id: string; track_type: string 
 .section-block { position: absolute; top: 3px; bottom: 3px; background: var(--bg-elevated); border: 1px solid var(--accent-2); border-radius: 4px; font-size: var(--font-xs); padding: 1px 6px; overflow: hidden; white-space: nowrap; pointer-events: none; }
 .track-row.selected .label { outline: 1px solid var(--accent); outline-offset: -1px; }
 .track-lane { background: rgba(0,0,0,0.1); }
+/* the band plays this part: still editable, but not what you hear */
+.track-row.played .clip { opacity: 0.45; }
+.band-wave { position: absolute; top: 3px; bottom: 3px; left: 0; display: flex; align-items: center; pointer-events: none; }
+.band-wave .dim { padding-left: 10px; }
 .clip { position: absolute; top: 3px; bottom: 3px; border: 1px solid; border-radius: 4px; background: rgba(255,255,255,0.05); overflow: hidden; cursor: grab; }
 .clip.selected { outline: 2px solid var(--accent); outline-offset: -1px; background: rgba(79,156,249,0.12); }
 .notes-svg { width: 100%; height: 100%; display: block; pointer-events: none; }

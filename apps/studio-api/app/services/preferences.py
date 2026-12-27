@@ -87,12 +87,15 @@ def observe(project: SongProject) -> None:
             data["saves"] += 1
             rv = data["role_volume"]
             assets = data["assets"].setdefault(genre, {})
+            from .mixing import duck
             for t in content:
-                # mix taste: EMA of the level the user keeps for this role
+                # mix taste: EMA of the level the user keeps for this role,
+                # apart from the step back that every song with a voice has
+                level = t.volume / duck(project, t.track_type)
                 prev = rv.get(t.track_type)
-                rv[t.track_type] = (t.volume if prev is None
+                rv[t.track_type] = (round(level, 4) if prev is None
                                     else round((1 - _EMA) * prev
-                                               + _EMA * t.volume, 4))
+                                               + _EMA * level, 4))
                 # asset taste, per genre
                 cfg = t.instrument_config
                 for key in (f"sf:{cfg.soundfont_asset_id}"

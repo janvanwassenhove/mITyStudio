@@ -243,11 +243,13 @@ async function setTimeSig(ts: string) {
   await studio.saveProject()
 }
 
+const busyWith = computed(() => playback.singStage === 'band' ? 'transport.bandPlays' : 'transport.singing')
+
 // For screen readers: always in the page, so that changes are spoken, and in
 // steps of a quarter instead of every percent.
 const spoken = computed(() => recStatus.value
   || (playback.preparing ? t('transport.preparing')
-    : playback.singing ? t('transport.singing', { pct: Math.floor(playback.singProgress * 4) * 25 })
+    : playback.singing ? t(busyWith.value, { pct: Math.floor(playback.singProgress * 4) * 25 })
       : playback.renderWarnings.join('. ')))
 </script>
 
@@ -288,7 +290,7 @@ const spoken = computed(() => recStatus.value
     <span class="sr-only" role="status">{{ spoken }}</span>
     <span v-if="playback.preparing" class="preparing" aria-hidden="true">{{ t('transport.preparing') }}</span>
     <span v-else-if="playback.singing" class="preparing" aria-hidden="true" :title="t('transport.singingTip')">{{
-      t('transport.singing', { pct: Math.round(playback.singProgress * 100) }) }}</span>
+      t(busyWith, { pct: Math.round(playback.singProgress * 100) }) }}</span>
     <span v-else-if="playback.renderWarnings.length" class="preparing" aria-hidden="true"
           :title="playback.renderWarnings.join('\n')">{{ playback.renderWarnings[0] }}</span>
     <button v-if="playback.singing && !playback.singingStopped && !playback.preparing" class="small"

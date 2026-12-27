@@ -57,11 +57,12 @@ export default {
     label: 'Playback and tempo', tempo: 'Tempo (BPM)', more: 'Time signature, ruler and metronome',
     timeSig: 'Time signature', ruler: 'Ruler in', rulerBars: 'bars', rulerSeconds: 'seconds',
     songs: 'Songs', singing: 'singing… {pct}%',
-    singingTip: 'The voice joins as soon as it is sung. You can keep working and listening.',
-    stopSinging: 'Stop singing',
-    stopSingingTip: 'Stop making the vocals. The voice you already had stays.',
-    singNow: 'Sing now',
-    singNowTip: 'You stopped the singing. Click to sing the vocals after all.',
+    singingTip: 'You hear it as soon as it is ready. You can simply go on working and listening.',
+    stopSinging: 'Cancel this',
+    stopSingingTip: 'Stop making the vocals or the band recording. What was there already stays.',
+    singNow: 'Make it now',
+    singNowTip: 'You stopped the vocals or the band. Click to make them after all.',
+    bandPlays: 'the band is playing… {pct}%',
   },
   ctx: {
     rename: 'Rename…', renamePrompt: 'New name:', duplicate: 'Duplicate', delete: 'Delete…',
@@ -183,6 +184,9 @@ export default {
       },
       sample: {
         label: 'Samples', blurb: 'Empty lane — drop loops from the Samples browser',
+      },
+      band: {
+        label: 'Live band', blurb: 'Plays your parts as one real recording',
       },
     },
     writeForMe: 'Write the part for me',
@@ -571,5 +575,15 @@ export default {
       rock: 'Rock, rough edge', hiphop: 'Hip-hop, up front', hall: 'Large hall',
       autotune: 'Autotune effect', telephone: 'Through a telephone',
     },
+  },
+  band: {
+    explain: 'A band plays the instruments of this song as one real recording, in the genre of the song. The separate instruments stay as they are written, but you no longer hear them. Mute this track to hear them again. One instrument cannot be made louder in the recording.',
+    notInstalled: 'The band plays with the singing voice, which is not installed yet. Install it here:',
+    words: 'How should it sound?', wordsExample: 'small acoustic, brushes, warm',
+    wordsHint: 'Optional. English words work best. You hear it the next time you press play.',
+    again: 'Play it again',
+    againHint: 'The same parts in another performance. This takes a few minutes.',
+    laneTip: 'the recording follows the instruments below',
+    notYet: 'Not played yet. Press play: the separate instruments sound until the band is ready.',
   },
 }

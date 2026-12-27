@@ -26,8 +26,9 @@ from .config import get_config
 from .models.operations import ChatOperation
 from .models.song import SongProject
 from .services import (ai_connect, arrangement_metrics, asset_repo,
-                       asset_retrieval, mix_export, operation_planner,
-                       operation_session, project_repo, voice_profiles)
+                       asset_retrieval, live_band, mix_export,
+                       operation_planner, operation_session, project_repo,
+                       voice_profiles)
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +99,7 @@ def _overview(project: SongProject) -> dict:
         } for t in project.tracks],
         "lyrics": [{"section": names.get(line.section_id, ""),
                     "text": line.text} for line in project.lyrics.lines],
+        "band": live_band.info(project),
         "song_check": _song_check(project),
     }
 

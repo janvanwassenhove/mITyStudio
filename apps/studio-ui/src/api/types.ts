@@ -67,6 +67,8 @@ export interface Track {
   vocal_tune?: number
   vocal_sound?: string
   demo_voice?: '' | 'female' | 'male'
+  band_words?: string
+  band_take?: number
 }
 
 export interface Section {
@@ -110,7 +112,7 @@ export interface ProjectSummary {
 
 export interface StemRef {
   track_id: string
-  stem_type: 'instrument' | 'sample' | 'vocal'
+  stem_type: 'instrument' | 'sample' | 'vocal' | 'band'
   path: string
   asset_id: string | null
   rendered_at: string

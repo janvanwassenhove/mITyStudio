@@ -59,11 +59,12 @@ export default {
     label: 'Wiedergabe und Tempo', tempo: 'Tempo (BPM)', more: 'Taktart, Lineal und Metronom',
     timeSig: 'Taktart', ruler: 'Lineal in', rulerBars: 'Takten', rulerSeconds: 'Sekunden',
     songs: 'Songs', singing: 'singt… {pct} %',
-    singingTip: 'Die Stimme kommt dazu, sobald sie gesungen ist. Du kannst weiterarbeiten und zuhören.',
-    stopSinging: 'Singen stoppen',
-    stopSingingTip: 'Das Erzeugen des Gesangs stoppen. Die vorhandene Stimme bleibt.',
-    singNow: 'Jetzt singen',
-    singNowTip: 'Du hast das Singen gestoppt. Klicke, um den Gesang doch zu erzeugen.',
+    singingTip: 'Du hörst es, sobald es fertig ist. Du kannst einfach weiterarbeiten und zuhören.',
+    stopSinging: 'Das abbrechen',
+    stopSingingTip: 'Gesang oder Bandaufnahme nicht weiter erstellen. Was schon da war, bleibt.',
+    singNow: 'Jetzt erstellen',
+    singNowTip: 'Du hast Gesang oder Band gestoppt. Klicke, um sie doch zu erstellen.',
+    bandPlays: 'die Band spielt ein… {pct} %',
   },
   ctx: {
     rename: 'Umbenennen…', renamePrompt: 'Neuer Name:', duplicate: 'Duplizieren',
@@ -192,6 +193,9 @@ export default {
       },
       sample: {
         label: 'Samples', blurb: 'Leere Spur — Loops aus dem Samples-Browser ablegen',
+      },
+      band: {
+        label: 'Live-Band', blurb: 'Spielt deine Parts als echte Aufnahme',
       },
     },
     writeForMe: 'Schreib den Part für mich',
@@ -600,5 +604,15 @@ export default {
       rock: 'Rock, raue Kante', hiphop: 'Hip-Hop, weit vorn', hall: 'Großer Saal',
       autotune: 'Autotune-Effekt', telephone: 'Durchs Telefon',
     },
+  },
+  band: {
+    explain: 'Eine Band spielt die Instrumente dieses Songs als echte Aufnahme ein, passend zum Genre. Die einzelnen Instrumente bleiben, wie sie geschrieben sind, du hörst sie aber nicht mehr. Schalte diese Spur stumm, um sie wieder zu hören. In der Aufnahme lässt sich ein einzelnes Instrument nicht lauter stellen.',
+    notInstalled: 'Die Band spielt mit der Gesangsstimme, die noch nicht installiert ist. Installiere sie hier:',
+    words: 'Wie soll es klingen?', wordsExample: 'small acoustic, brushes, warm',
+    wordsHint: 'Optional. Englische Wörter funktionieren am besten. Du hörst es beim nächsten Abspielen.',
+    again: 'Noch einmal einspielen',
+    againHint: 'Dieselben Parts in einer anderen Aufnahme. Das dauert ein paar Minuten.',
+    laneTip: 'die Aufnahme folgt den Instrumenten darunter',
+    notYet: 'Noch nicht eingespielt. Drücke auf Abspielen: Du hörst die einzelnen Instrumente, bis die Band fertig ist.',
   },
 }

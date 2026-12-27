@@ -37,7 +37,7 @@ def _asset_context(message: str, project: SongProject) -> dict:
     instruments/samples listed are the ones RELEVANT to this request and
     project (keyword + bpm/key scoring), plus a library summary so the model
     knows the full inventory's shape beyond the retrieved slice."""
-    from . import asset_retrieval, voice_profiles
+    from . import asset_retrieval, live_band, voice_profiles
     from . import singer
 
     def brief(assets, limit=40):
@@ -54,6 +54,7 @@ def _asset_context(message: str, project: SongProject) -> dict:
         "singing": {"installed": singer.available(),
                     "languages": list(singer.LANGUAGES),
                     "demo_voices": list(singer.DEMO_VOICES)},
+        "band": live_band.info(project),
     }
 
 
@@ -99,6 +100,11 @@ COMPOSE LIKE A PRODUCER (use the asset data):
   overdriven guitar, jazz/bossa → nylon or clean guitar + upright bass + soft
   kit, pop → clean keys/pads. Drums need a "Drum Kits" preset (or the
   "drum_kit" synth patch).
+- BAND: with "band" suits_genre=true, finish a full song with play_with_band: a
+  real recording in the genre instead of MIDI. In other genres (can_play=true)
+  only when the user asks for it. Keep writing good parts, each instrument its
+  own: the band plays exactly those chords and that beat. Not when the user
+  wants a chiptune or MIDI sound, or to balance instruments separately.
 - SAMPLES: when a sample fits the vibe, place it with select_sample — but
   ONLY if its bpm is within ±3 of the song bpm (or it's a one-shot) and its
   key is compatible (same key, relative major/minor, or unpitched type like

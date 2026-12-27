@@ -252,3 +252,50 @@ test('a new melody keeps the words', async ({ page, request }) => {
   expect(await tune()).not.toBe(before)
   expect(JSON.parse(await tune())[0]).toEqual(JSON.parse(before)[0])
 })
+
+test('a band takes the place of the separate instruments', async ({ page, request }) => {
+  const id = await newSong(request, 'With a band')
+  const song = await stored(request, id)
+  const [drums] = song.tracks
+  song.tracks.unshift({ ...drums, id: 'theband', name: 'Band', track_type: 'band', clips: [] })
+  expect((await request.put(`/api/projects/${id}`, { data: song })).ok()).toBe(true)
+  await singer(page, { installed: true, rendering: { active: true, stage: 'band', value: 0.4 } })
+  const idle = { changed: false, vocals_pending: false, warnings: [], errors: [] }
+  await page.route('**/render/auto?vocals=false', (r) => r.fulfill({ json: { ...idle, vocals_pending: true } }))
+  let ready = false
+  let finish = () => {}
+  await page.route('**/render/auto?vocals=true', async (r) => {
+    await new Promise<void>((ok) => { finish = ok })
+    ready = true
+    await r.fulfill({ json: { ...idle, changed: true } })
+  })
+  await page.route('**/playback-manifest', async (r) => {
+    const m = await (await r.fetch()).json()
+    if (ready) m.stems.push({ track_id: 'theband', stem_type: 'band', path: 'x', asset_id: null, rendered_at: 'now' })
+    await r.fulfill({ json: m })
+  })
+  await openSong(page, id)
+  const parts = page.locator('.track-row.played')
+  await expect(page.getByText(en.band.notYet)).toBeVisible()
+  await page.locator('.transport .play').click()
+  await expect(page.getByText('the band is playing… 40%')).toBeVisible()
+  await expect(parts).toHaveCount(0)                       // the instruments sound until then
+  finish()
+  await expect(parts).toHaveCount(2)
+  await page.getByRole('button', { name: 'Mute Band' }).click()
+  await expect(parts).toHaveCount(0)
+  await page.getByRole('button', { name: 'Mute Band' }).click()
+  await expect(parts).toHaveCount(2)
+
+  await page.locator('.track-label').first().getByRole('button', { name: en.timeline.instrumentFx }).click()
+  const words = page.getByRole('textbox', { name: en.band.words })
+  await words.fill('small and warm')
+  await words.blur()
+  await expect.poll(async () => (await stored(request, id)).tracks[0].band_words).toBe('small and warm')
+  await page.getByRole('button', { name: en.band.again, exact: true }).click()
+  await expect.poll(async () => (await stored(request, id)).tracks[0].band_take).toBe(1)
+  // one band is enough
+  await page.getByRole('button', { name: en.timeline.addTrack }).click()
+  await expect(page.getByText(en.addTrack.inst.drums.blurb)).toBeVisible()
+  await expect(page.getByText(en.addTrack.inst.band.blurb)).toHaveCount(0)
+})

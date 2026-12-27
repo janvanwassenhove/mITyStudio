@@ -45,8 +45,48 @@ The studio plays every track with its effects
 (`render/stem_effects.py`), the same audio as the final mix. The chat and MCP
 set all three with `set_vocal_style`.
 
+**Loud enough**. Every sound leaves the voice at about -14 dB (LUFS), whatever
+its compressor and room take away (`test_mix_sound.py` checks it). In a song with
+a lead voice the automatic mix sets the instruments 2 dB lower and a band at
+-17 dB. Up to 1.5 the effects left the voice 5 dB *below* the instruments.
+
 **Stop singing** ends the worker (`POST /api/voice/singer/stop`). The earlier
 voice stays, and playing does not start the singing again until asked.
+
+**Rap** is spoken, not sung: `generate_vocal_melody` lays the words on the
+16th grid at talking speed, with the small rises and the falling line end of
+speech, and the model gets another description. The voice stays at talking
+height (`takes.octave_shift(spoken=True)`), seven semitones below singing.
+
+## The band
+
+A track of type `band` (`live_band.py`) replaces the separate MIDI instruments
+by one recording. The same model that sings plays the song: the MIDI mix goes in
+as its score, the words of the genre say how it should sound (`SOUND`).
+`takes.follows` then compares chords and attacks with the score. A performance
+that strays is played once more and the better one is kept.
+
+- The recording belongs to the song as it was written (`fingerprint`). After a
+  change the separate instruments sound until the band has played again. Volume,
+  pan and effects of the instruments do not count as a change.
+- Mute the band, or solo an instrument, and the written parts are heard.
+- It follows what it is given, so a wrong style is first mended in
+  `music_gen.py`. A part that drowns in the example is not played: `score` makes
+  every part well audible. `open_up` corrects a recording that still came out
+  dull.
+- It is one recording: a single instrument cannot be balanced afterwards.
+- "Make a full song" adds a band by itself in the genres of `PLAYS_WELL`: rock,
+  pop and hip hop. The chat and MCP use `play_with_band`, in any genre.
+
+Measured on an RTX 3050 with 8 GB, eight bars each: all twelve genres kept to
+the chords and were at most 23 ms off the beat, at the first try, in half a
+minute per 20 seconds of music plus one to two minutes of loading. A general
+sound classifier (CLAP) recognised rock and hip hop. It heard jazz in our written
+parts but mostly rock in the recording, whatever the description, which is why
+jazz does not get a band by itself. For the other genres the classifier could
+not tell either version apart: only listening can decide there. Following the
+score for only part of the steps (`FOLLOW`) did not improve the genre and made
+jazz lose the chords at 0.35.
 
 ## The melody it gets
 

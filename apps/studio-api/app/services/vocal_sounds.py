@@ -28,27 +28,29 @@ def _room(mix: float, decay: float, predelay: float = 0.02) -> tuple:
                        "predelay_seconds": predelay})
 
 
-_POP = [_eq(-4, 1.5, 3), ("deesser", {"amount": 0.5}), _comp(-24, 3.5, 4),
+# The makeup gains are set so that a voice comes out of every sound equally
+# loud (about -14 dB), above the instruments. Measure again after a change.
+_POP = [_eq(-4, 1.5, 3), ("deesser", {"amount": 0.5}), _comp(-24, 3.5, 8),
         ("doubler", {"mix": 0.2}), _room(0.13, 0.5, 0.03)]
 
 SOUNDS: dict[str, list[tuple[str, dict]]] = {
-    "dry": [_eq(-3, 0, 1), _comp(-20, 2.5, 2)],
+    "dry": [_eq(-3, 0, 1), _comp(-20, 2.5, 4.5)],
     "pop": _POP,
     "intimate": [_eq(-1, 0, 2.5), ("deesser", {"amount": 0.6}),
-                 _comp(-24, 3, 4), _room(0.08, 0.35)],
+                 _comp(-24, 3, 8), _room(0.08, 0.35)],
     "warm": [_eq(1, -1, 0.5, 3500), ("deesser", {"amount": 0.3}),
-             _comp(-20, 2.5, 3), _room(0.15, 0.5)],
-    "rock": [_eq(-4, 3, 1.5, 2500), _comp(-26, 5, 5),
+             _comp(-20, 2.5, 5.5), _room(0.15, 0.5)],
+    "rock": [_eq(-4, 3, 1.5, 2500), _comp(-26, 5, 7.5),
              ("distortion", {"drive": 2.5, "mix": 0.2}),
              ("doubler", {"mix": 0.15}), _room(0.1, 0.4)],
     "hiphop": [_eq(-3, 2, 2.5, 3500), ("deesser", {"amount": 0.5}),
-               _comp(-26, 5, 5), ("doubler", {"mix": 0.3}),
+               _comp(-26, 5, 9.5), ("doubler", {"mix": 0.3}),
                ("delay", {"mix": 0.35, "time_seconds": 0.25, "feedback": 0.3}),
                _room(0.05, 0.3)],
-    "hall": [_eq(-2, 0, 1.5), ("deesser", {"amount": 0.4}), _comp(-20, 2.5, 3),
+    "hall": [_eq(-2, 0, 1.5), ("deesser", {"amount": 0.4}), _comp(-20, 2.5, 6.5),
              _room(0.26, 0.8, 0.04)],
     "autotune": _POP,          # with the pitch drawn hard to the notes
-    "telephone": [("telephone", {}), _comp(-22, 4, 3)],
+    "telephone": [("telephone", {}), _comp(-22, 4, 5.5)],
 }
 HARD_TUNE = 1.0
 

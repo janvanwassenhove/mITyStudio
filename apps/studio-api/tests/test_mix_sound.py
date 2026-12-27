@@ -116,3 +116,88 @@ def test_everyone_in_the_band_plays_something_else():
                  for k in ("keys", "guitar", "strings", "brass")}
         assert len(set(parts.values())) >= 3, style
         assert parts["keys"] != parts["guitar"] or style in ("funk",), style
+
+
+def test_jazz_swings():
+    """Ding, ding-a-ding: a shuffle on every beat is what a rock band plays."""
+    from app.models.song import Section
+    from app.services import music_gen as mg
+    p = SongProject(title="x", style="jazz", bpm=120, key="F major")
+    s = Section(name="Chorus", start_bar=0, length_bars=8, energy=0.9)
+    p.sections.append(s)
+    drums = mg.generate_drums(p, s).note_events
+    assert sum(n.midi_note == mg.RIDE for n in drums) == 8 * 6
+    skips = {round(n.start_beat * 3) / 3 % 4 for n in drums
+             if n.midi_note == mg.RIDE and abs(n.start_beat % 1 - 0.67) < 0.1}
+    assert {round(x, 1) for x in skips} == {1.7, 3.7}
+    # soft: no backbeat, no hammering
+    assert max(n.velocity for n in drums if n.midi_note == mg.KICK) < 100
+    assert not any(n.midi_note == mg.SNARE and n.velocity > 100 for n in drums)
+    # the piano leaves room instead of holding every bar
+    piano = mg.generate_chords(p, s, "keys").note_events
+    assert max(n.duration_beats for n in piano) <= 1.3
+
+
+def _voice(seconds: int = 6, rate: int = 44100) -> np.ndarray:
+    """Something like singing: harmonics, syllables, about -16 dB."""
+    t = np.arange(seconds * rate) / rate
+    x = sum(np.sin(2 * np.pi * 180 * k * t) / k ** 1.2 for k in range(1, 25))
+    x = x * (0.25 + 0.75 * np.abs(np.sin(2 * np.pi * 1.8 * t)))
+    x = np.stack([x, x], 1).astype(np.float32)
+    return x * 10 ** ((-16 - loudness(x, rate)) / 20)
+
+
+def test_every_vocal_sound_is_as_loud_as_the_voice_or_louder():
+    """In 1.5 the effects made the voice softer than the band."""
+    from app.models.song import EffectChain
+    from app.services import vocal_sounds as vs
+    from app.services.render.effects import apply_effect_chain
+    p, voice = SongProject(title="x", bpm=100), _voice()
+    out = {}
+    for sound in vs.SOUNDS:
+        x, _ = apply_effect_chain(voice, 44100, EffectChain(
+            effects=vs.effects_of(p, sound)))
+        out[sound] = loudness(x, 44100)
+    assert min(out.values()) > -16.5, out
+    assert max(out.values()) - min(out.values()) < 3, out
+
+
+def test_the_instruments_step_back_for_a_voice(workspace):
+    from app.services import preferences
+    p = SongProject(title="x", style="pop")
+    keys = Track(name="Keys", track_type="keys")
+    p.tracks.append(keys)
+    mixing.apply_default_mix(p)
+    alone = keys.volume
+    p.tracks.append(Track(name="Zang", track_type="lead_vocal"))
+    mixing.apply_default_mix(p)
+    assert abs(keys.volume / alone - mixing.duck(p, "keys")) < 0.01
+    assert mixing.duck(p, "keys") < 0.85
+    # saving such a song again and again does not teach a softer piano
+    from app.models.song import Clip, NoteEvent
+    keys.clips.append(Clip(section_id="", start_beat=0, duration_beats=4,
+                           note_events=[NoteEvent(midi_note=60, start_beat=0,
+                                                  duration_beats=1)]))
+    preferences._cache = None
+    for _ in range(20):
+        preferences.observe(p)
+        mixing.apply_default_mix(p)
+    assert abs(keys.volume / alone - mixing.duck(p, "keys")) < 0.02
+    preferences._cache = None
+
+
+def test_one_peak_does_not_turn_a_track_down(workspace):
+    from app.services.render.stem_effects import track_audio
+    x = _voice()
+    x[44100:44130] *= 3
+    f = workspace.stems_dir / "v.wav"
+    sf.write(f, x, 44100, subtype="FLOAT")
+    t = Track(name="v", track_type="lead_vocal")
+    t.effects.effects.append(Effect(effect_type="gain",
+                                    params={"gain_db": 3.0}))
+    p = SongProject(title="x", tracks=[t])
+    heard, _ = track_audio(p, t, StemRef(
+        track_id=t.id, stem_type="vocal",
+        path=f.relative_to(workspace.root).as_posix()))
+    assert np.abs(heard).max() <= 1.0
+    assert loudness(heard, 44100) > loudness(x, 44100) + 1

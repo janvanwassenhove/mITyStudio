@@ -141,9 +141,44 @@ def _smooth(x: np.ndarray, box: np.ndarray) -> np.ndarray:
     return full[a:a + len(x)]
 
 
-def octave_shift(notes: list[dict], gender: str) -> int:
-    """Semitones (whole octaves) that put a melody where this voice sings."""
-    centre = 55 if gender == "male" else 65
+def octave_shift(notes: list[dict], gender: str, spoken: bool = False) -> int:
+    """Semitones (whole octaves) that put a melody where this voice sings, or
+    rap where it talks."""
+    centre = (55 if gender == "male" else 65) - (7 if spoken else 0)
     middle = float(np.median([n["pitch"] for n in notes]))
     return min((-36, -24, -12, 0, 12, 24, 36),
                key=lambda s: (abs(middle + s - centre), abs(s)))
+
+
+def follows(chroma_a: np.ndarray, beat_a: np.ndarray,
+            chroma_b: np.ndarray, beat_b: np.ndarray) -> dict:
+    """How well a played band (b) follows its written parts (a). Chroma is
+    12 x frames, beat the strength of the attacks per frame (23 ms)."""
+    second = 43
+
+    def bars(c: np.ndarray, n: int) -> np.ndarray:
+        x = np.stack([c[:, i:i + second].mean(1)
+                      for i in range(0, max(n - second, 0) + 1, second)])
+        x = x - x.mean(1, keepdims=True)
+        return x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-6)
+    n = min(chroma_a.shape[1], chroma_b.shape[1])
+    a = bars(chroma_a, n)
+    match = [float((a * bars(np.roll(chroma_b, k, 0), n)).sum(1).mean())
+             for k in range(12)]
+    n = min(len(beat_a), len(beat_b))
+
+    def flat(x: np.ndarray) -> np.ndarray:
+        x = x[:n] - x[:n].mean()
+        return x / max(float(np.linalg.norm(x)), 1e-6)
+    x, y = flat(beat_a), flat(beat_b)
+    lags = range(-12, 13)
+    beat = [float(np.dot(x, np.roll(y, k))) for k in lags]
+    best = int(np.argmax(beat))
+    late = -list(lags)[best] * 512 / 22050 * 1000
+    chords, other = match[0], max(match[1:])
+    return {"chords": round(chords, 2), "beat": round(beat[best], 2),
+            "late_ms": round(late),
+            "score": round(chords + beat[best]
+                           - (0.5 if abs(late) > 60 else 0), 3),
+            "good": bool(chords > 0.3 and chords > other
+                         and beat[best] > 0.4 and abs(late) <= 60)}

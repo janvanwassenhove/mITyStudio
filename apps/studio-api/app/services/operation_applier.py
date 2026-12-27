@@ -100,6 +100,8 @@ def op_update_section(project: SongProject, p: dict) -> str:
 
 def op_add_track(project: SongProject, p: dict) -> str:
     track_type = p.get("track_type", "keys")
+    if track_type == "band":
+        return op_play_with_band(project, {"on": True, "name": p.get("name")})
     name = p.get("name") or track_type.replace("_", " ").title()
     track = Track(name=name, track_type=track_type)
     if p.get("synth_patch"):
@@ -891,6 +893,33 @@ def op_sing_again(project: SongProject, p: dict) -> str:
     return "another take on the next play: " + " / ".join(lines)
 
 
+def op_play_with_band(project: SongProject, p: dict) -> str:
+    from . import live_band
+    track = live_band.band_track(project)
+    on = p.get("on", True)
+    if str(on).lower() in ("false", "0", "no", "off"):
+        if track is None:
+            raise OperationError("there is no band in this song")
+        project.tracks.remove(track)
+        return "the separate instruments play again"
+    problem = live_band.why_not(project)
+    if problem:
+        raise OperationError(problem)
+    if track is None:
+        track = live_band.add(project, p.get("name") or "")
+        done = ["a band plays the instrument parts"]
+    else:
+        track.mute = False
+        done = ["the band plays"]
+    if p.get("sound") is not None:
+        track.band_words = " ".join(str(p["sound"]).split())[:160]
+        done.append(f"sound: {track.band_words or 'that of the genre'}")
+    if p.get("again"):
+        track.band_take += 1
+        done.append("another performance")
+    return ", ".join(done) + " (it takes a few minutes after pressing play)"
+
+
 def op_render_stems(project: SongProject, p: dict) -> str:
     # rendering is executed by the render endpoints; from chat we only flag it
     project.render_status = "render_requested"
@@ -936,6 +965,7 @@ _HANDLERS: dict[str, Callable[[SongProject, dict], str]] = {
     "assign_voice_profile": op_assign_voice_profile,
     "sing_again": op_sing_again,
     "set_vocal_style": op_set_vocal_style,
+    "play_with_band": op_play_with_band,
     "render_stems": op_render_stems,
     "render_mix": op_render_mix,
 }

@@ -6,6 +6,8 @@ import type { SingerStatus } from '../composables/singer'
 import * as synth from '../lib/synth'
 import { useStudioStore } from './studio'
 
+const NOT_IN_BAND = ['band', 'sample', 'lead_vocal', 'backing_vocal']
+
 /**
  * Playback engine.
  * - If the project has rendered stems, they are played via Web Audio with
@@ -23,6 +25,7 @@ export const usePlaybackStore = defineStore('playback', () => {
   const preparing = ref(false)      // auto-render in progress
   const singing = ref(false)        // the singer takes minutes: never blocks playing
   const singProgress = ref(0)
+  const singStage = ref('')         // 'band' while the band plays
   const singingStopped = ref(false) // by the user: wait until they ask again
   let singAfter = false             // asked for more while it was singing
   const renderWarnings = ref<string[]>([])
@@ -118,14 +121,24 @@ export const usePlaybackStore = defineStore('playback', () => {
 
   /** Current mixer state, live from the project being edited (mixer faders
    *  write there immediately), falling back to the manifest snapshot. */
-  function mixerTracks(): { id: string; volume: number; pan: number;
+  function mixerTracks(): { id: string; type: string; volume: number; pan: number;
                             mute: boolean; solo: boolean }[] {
     const p = studio.project
-    if (p) return p.tracks.map((t) => ({ id: t.id, volume: t.volume,
+    if (p) return p.tracks.map((t) => ({ id: t.id, type: t.track_type, volume: t.volume,
       pan: t.pan, mute: t.mute, solo: t.solo }))
-    return (studio.manifest?.tracks ?? []).map((t) => ({ id: t.track_id,
+    return (studio.manifest?.tracks ?? []).map((t) => ({ id: t.track_id, type: t.track_type,
       volume: t.volume, pan: t.pan, mute: t.mute, solo: t.solo }))
   }
+
+  /** The tracks a band recording takes the place of right now. The manifest
+   *  only lists that recording when it fits the song as it is written. */
+  const played = computed(() => {
+    const tracks = mixerTracks()
+    const band = tracks.find((t) => t.type === 'band')
+    if (!band || band.mute || tracks.some((t) => t.solo)
+        || !studio.manifest?.stems.some((s) => s.track_id === band.id)) return new Set<string>()
+    return new Set(tracks.filter((t) => !NOT_IN_BAND.includes(t.type)).map((t) => t.id))
+  })
 
   /** Push mixer state into the running audio graph. Smoothed by default to
    *  avoid zipper noise while dragging faders. */
@@ -138,7 +151,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     for (const [trackId, chain] of trackChains) {
       const t = tracks.find((x) => x.id === trackId)
       if (!t) continue
-      const target = (anySolo ? t.solo : !t.mute) ? t.volume : 0
+      const target = (anySolo ? t.solo : !t.mute && !played.value.has(trackId)) ? t.volume : 0
       if (smooth) {
         chain.gain.gain.setTargetAtTime(target, now, T)
         chain.pan.pan.setTargetAtTime(t.pan, now, T)
@@ -275,7 +288,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     await synth.loadPatches()
     const spb = 60 / m.bpm
     for (const track of p.tracks) {
-      if (!synth.isSynthTrack(track) || buffers.has(track.id)) continue
+      if (!synth.isSynthTrack(track) || buffers.has(track.id) || played.value.has(track.id)) continue
       const spec = synth.getPatch(synth.patchIdForTrack(track))
       if (!spec) continue
       const gain = ensureChain(track.id).gain
@@ -344,10 +357,13 @@ export const usePlaybackStore = defineStore('playback', () => {
     singing.value = true
     singAfter = false
     singProgress.value = 0
+    singStage.value = ''
     const watcher = window.setInterval(async () => {
       try {
         const s = await api.get<SingerStatus>('/voice/singer/status?log_lines=0')
-        if (s.rendering.active) singProgress.value = s.rendering.value
+        if (!s.rendering.active) return
+        singProgress.value = s.rendering.value
+        singStage.value = s.rendering.stage
       } catch { /* busy */ }
     }, 2000)
     try {
@@ -435,6 +451,6 @@ export const usePlaybackStore = defineStore('playback', () => {
     trackChains = new Map()
   })
 
-  return { playing, playhead, duration, stemsLoaded, preparing, singing, singProgress, singingStopped, stopSinging, singNow, renderWarnings,
+  return { playing, playhead, duration, stemsLoaded, preparing, singing, singProgress, singStage, played, singingStopped, stopSinging, singNow, renderWarnings,
            metronome, play, pause, stop, seek, loadStems }
 })

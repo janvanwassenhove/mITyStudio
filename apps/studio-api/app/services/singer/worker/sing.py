@@ -13,6 +13,9 @@ It stops by itself when nothing is asked for a while or the app closes.
 3. SoulX-Singer turns the best ones into the reference voice itself, with the
    pitch drawn towards the written notes when asked (autotune).
 
+The first model also plays: a "band" job turns the MIDI band into a played
+recording that follows its chords and beat.
+
 Prints one JSON object per line: {"event": "progress"|"done"|"error", ...}.
 All models come from the pinned files in models.json. Nothing is uploaded.
 """
@@ -198,6 +201,20 @@ def load_bridge():
         q.weight, q.bias, detok, refiner, context, 1).to(DEV).eval()
 
 
+def load_text():
+    from diffusers.pipelines.ace_step.modeling_ace_step import \
+        AceStepConditionEncoder
+    from transformers import AutoModel
+    te = AutoModel.from_pretrained(
+        ACE, subfolder="text_encoder", torch_dtype=BF).to(DEV).eval()
+    ce = AceStepConditionEncoder.from_config(
+        AceStepConditionEncoder.load_config(ACE, subfolder="condition_encoder"))
+    ce.load_state_dict({k: v.float() for k, v in
+                        load_pt(HOME / "laion/cond_enc_bf16.pt").items()},
+                       strict=True)
+    return te, ce.to(DEV, torch.float32).eval()
+
+
 def read_songs(jobs: list[dict]):
     """encode(), but what was read before is remembered: singing a line again
     asks for the same words and notes."""
@@ -224,9 +241,7 @@ def read_songs(jobs: list[dict]):
 def encode(jobs: list[dict]):
     import midi_dsp_synth as synth
     import mn5_codec_models as mc
-    from diffusers.pipelines.ace_step.modeling_ace_step import \
-        AceStepConditionEncoder
-    from transformers import AutoModel, AutoTokenizer
+    from transformers import AutoTokenizer
 
     vae = shelf.take("vae", load_vae)
     tok25, bridge = shelf.take("bridge", load_bridge)
@@ -258,16 +273,6 @@ def encode(jobs: list[dict]):
     stamp("melodies read")
     tk = AutoTokenizer.from_pretrained(ACE, subfolder="tokenizer")
 
-    def load_text():
-        te = AutoModel.from_pretrained(
-            ACE, subfolder="text_encoder", torch_dtype=BF).to(DEV).eval()
-        ce = AceStepConditionEncoder.from_config(
-            AceStepConditionEncoder.load_config(
-                ACE, subfolder="condition_encoder"))
-        ce.load_state_dict({k: v.float() for k, v in
-                            load_pt(HOME / "laion/cond_enc_bf16.pt").items()},
-                           strict=True)
-        return te, ce.to(DEV, torch.float32).eval()
     te, ce = shelf.take("text", load_text)
     stamp("text models loaded")
     null = ce.null_condition_emb.clone().to(BF).cpu()
@@ -379,24 +384,32 @@ def load_dit() -> Dit:
 
 
 @torch.inference_mode()
-def sample(dit, j: dict, null, silence, seed: int) -> torch.Tensor:
+def sample(dit, j: dict, null, silence, seed: int, tick=None) -> torch.Tensor:
     from diffusers.guiders.adaptive_projected_guidance import (
         MomentumBuffer, normalized_guidance)
-    t, cond, src = j["T"], j["cond"].to(DEV), j["src"].to(DEV, BF)
-    context = torch.cat([src, torch.ones_like(src)], -1)
-    enc = torch.cat([cond, null.to(DEV).expand(1, cond.shape[1], -1)])
+    t = j["T"]
+
+    def conditions(cond, src):
+        cond, src = cond.to(DEV), src.to(DEV, BF)
+        context = torch.cat([src, torch.ones_like(src)], -1)
+        return (torch.cat([context, context]),
+                torch.cat([cond, null.to(DEV).expand(1, cond.shape[1], -1)]))
+    context, enc = conditions(j["cond"], j["src"])
     x = torch.randn((1, t, 64), device=DEV,
                     generator=torch.Generator(DEV).manual_seed(seed)).to(BF)
     line = torch.linspace(1, 0, STEPS + 1, device=DEV)
     sigma = 3.0 * line / (1 + 2.0 * line)
     momentum = MomentumBuffer(momentum=-0.75)
     for i in range(STEPS):
+        if "free" in j and i == round(STEPS * j["follow"]):
+            # the notes and the beat are there; the sound is up to the words
+            context, enc = conditions(*j["free"])
         a, b = float(sigma[i]), float(sigma[i + 1])
         tt = torch.tensor([a, a], device=DEV, dtype=BF)
         with torch.autocast("cuda", dtype=BF):
             out = dit(hidden_states=torch.cat([x, x]), timestep=tt,
                       timestep_r=tt, encoder_hidden_states=enc,
-                      context_latents=torch.cat([context, context]),
+                      context_latents=context,
                       return_dict=False)[0]
         good, blank = out.chunk(2)
         v = normalized_guidance(
@@ -404,6 +417,8 @@ def sample(dit, j: dict, null, silence, seed: int) -> torch.Tensor:
             guidance_scale=4.5, momentum_buffer=momentum, eta=0.0,
             norm_threshold=2.5, use_original_formulation=True, norm_dim=(1,))
         x = (x.float() + (b - a) * v.float()).to(BF)
+        if tick:
+            tick((i + 1) / STEPS)
     return x.float().cpu()
 
 
@@ -514,6 +529,145 @@ def convert(svc, wav24: np.ndarray, ref: str, notes: list[dict] | None = None,
     return out.squeeze().float().cpu().numpy()
 
 
+# --- the band ----------------------------------------------------------------
+
+PIECE, EDGE = 500, 25      # latent frames (25 per second) handled at a time
+
+
+@torch.inference_mode()
+def to_latent(vae, stereo: np.ndarray) -> torch.Tensor:
+    """Audio at 48 kHz -> latents, a piece at a time: a whole song at once
+    does not fit on the card. The pieces overlap, so no seam is left."""
+    t, out = stereo.shape[1] // 1920, []
+    for a in range(0, t, PIECE):
+        lo, hi = max(0, a - EDGE), min(t, a + PIECE + EDGE)
+        z = vae.encode(torch.from_numpy(
+            stereo[None, :, lo * 1920:hi * 1920]).to(DEV)).latent_dist.mode()
+        out.append(z.transpose(1, 2).float()[:, a - lo:a - lo + PIECE].cpu())
+    return torch.cat(out, 1)[:, :t]
+
+
+@torch.inference_mode()
+def to_audio(vae, z: torch.Tensor) -> np.ndarray:
+    t, out = z.shape[1], []
+    for a in range(0, t, PIECE):
+        lo, hi = max(0, a - EDGE), min(t, a + PIECE + EDGE)
+        w = vae.decode(z[:, lo:hi].to(DEV).transpose(1, 2)).sample.float()[0]
+        b = min(a + PIECE, t)
+        out.append(w[:, (a - lo) * 1920:(b - lo) * 1920].cpu().numpy())
+    return np.concatenate(out, 1)
+
+
+@torch.inference_mode()
+def read_band(jobs: list[dict]):
+    import mn5_codec_models as mc
+    from transformers import AutoTokenizer
+    vae = shelf.take("vae", load_vae)
+    tok25, bridge = shelf.take("bridge", load_bridge)
+    for j in jobs:
+        w, _ = librosa.load(j["band"], sr=48000, mono=False)
+        j["guide"] = np.stack([w, w]) if w.ndim == 1 else w
+        z = to_latent(vae, j["guide"])
+        j["T"] = z.shape[1]
+        _, _, ids, _ = tok25.forward_latents(z.to(DEV), stride=1)
+        j["src"] = bridge(ids.long(), j["T"]).cpu()
+    shelf.back("vae", vae)
+    shelf.back("bridge", (tok25, bridge))
+    del vae, tok25, bridge
+    free()
+    stamp("band parts read")
+    tk = AutoTokenizer.from_pretrained(ACE, subfolder="tokenizer")
+    te, ce = shelf.take("text", load_text)
+    null = ce.null_condition_emb.clone().to(BF).cpu()
+    silence = ce.silence_latent.clone()
+    lyric = tk(["# Languages\nunknown\n\n# Lyric\n[Instrumental]<|endoftext|>"],
+               return_tensors="pt").to(DEV)
+    for j in jobs:
+        meta = (f"- bpm: {int(round(j['bpm']))}\n"
+                f"- timesignature: {j['beats']}\n- keyscale: {j['key']}\n"
+                f"- duration: {j['T'] // 25} seconds\n")
+
+        def read(instruction: str) -> torch.Tensor:
+            text = tk([mc.SFT_GEN_PROMPT.format(instruction, j["words"], meta)],
+                      truncation=True, max_length=280,
+                      return_tensors="pt").to(DEV)
+            hidden, _ = ce(
+                text_hidden_states=te(input_ids=text.input_ids)
+                .last_hidden_state.float(),
+                text_attention_mask=text.attention_mask.bool(),
+                lyric_hidden_states=te.get_input_embeddings()(
+                    lyric.input_ids).float(),
+                lyric_attention_mask=lyric.attention_mask.bool(),
+                refer_audio_acoustic_hidden_states_packed=silence[:, :75]
+                .float(),
+                refer_audio_order_mask=torch.zeros(1, device=DEV,
+                                                   dtype=torch.long))
+            return hidden.to(BF).cpu()
+        j["cond"] = read(mc.COVER_INSTRUCTION)
+        if j["follow"] < 1:
+            # the stored silence is ten minutes long
+            j["free"] = (read(mc.TEXT2MUSIC_INSTRUCTION),
+                         silence[:, :j["T"]].float().cpu())
+    shelf.back("text", (te, ce))
+    del te, ce
+    free()
+    return null, silence.to(BF).cpu()
+
+
+def listen_to(guide: np.ndarray, played: np.ndarray) -> dict:
+    """Did the band play our song? The same chords, on the same beat: the
+    voice has to fit on it."""
+    def features(w):
+        w = librosa.resample(w.mean(0), orig_sr=48000, target_sr=22050)
+        harmonic = librosa.effects.harmonic(w)
+        return (librosa.feature.chroma_cqt(y=harmonic, sr=22050,
+                                           hop_length=512),
+                librosa.onset.onset_strength(y=w, sr=22050, hop_length=512))
+    return takes.follows(*features(guide), *features(played))
+
+
+def play(jobs: list[dict]) -> None:
+    say("progress", stage="band", value=0.03)
+    null, silence = read_band(jobs)
+    todo = list(jobs)
+    for r in range(2):                # one more try for what went astray
+        dit = shelf.take("dit", load_dit)
+        done = []
+        for i, j in enumerate(todo):
+            base, width = (0.1, 0.65) if r == 0 else (0.8, 0.12)
+            done.append((j, sample(
+                dit.model, j, null, silence, j["seed"] + 1000 * r,
+                tick=lambda x, i=i: say(
+                    "progress", stage="band",
+                    value=round(base + width * (i + x) / len(todo), 3)))))
+        shelf.back("dit", dit)
+        del dit
+        free()
+        vae = shelf.take("vae", load_vae)
+        for j, z in done:
+            w = to_audio(vae, z)
+            verdict = listen_to(j["guide"], w)
+            stamp(f"band played: {verdict}")
+            if "best" not in j or verdict["score"] > j["best"][0]["score"]:
+                j["best"] = verdict, w
+        shelf.back("vae", vae)
+        del vae
+        free()
+        say("progress", stage="band", value=0.78)
+        todo = [j for j in jobs if not j["best"][0]["good"]]
+        if not todo:
+            break
+    for j in jobs:
+        verdict, w = j["best"]
+        w = librosa.resample(w, orig_sr=48000, target_sr=44100)
+        w = w / max(float(np.abs(w).max()), 1e-6) * 0.9
+        part = Path(j["out"]).with_suffix(".part.wav")
+        sf.write(part, w.T, 44100, subtype="PCM_24")
+        part.replace(j["out"])
+        say("done", out=j["out"], band=verdict)
+    stamp("done")
+
+
 # --- the whole render --------------------------------------------------------
 
 def save(path: str | Path, w24: np.ndarray) -> None:
@@ -587,13 +741,16 @@ def prepare(j: dict) -> None:
         f0 = pitch(load_reference(j["ref"], 16000), 16000, 10.0)
         f0 = f0[f0 > 0]
         j["gender"] = "female" if len(f0) and np.median(f0) > 165 else "male"
-    shift = takes.octave_shift(j["notes"], j["gender"])
+    shift = takes.octave_shift(j["notes"], j["gender"], j.get("spoken", False))
     j["notes"] = [dict(n, pitch=n["pitch"] + shift) for n in j["notes"]]
 
 
 def run(spec: dict) -> None:
+    band = [j for j in spec["jobs"] if "band" in j]
     ready = [j for j in spec["jobs"] if "src" in j or j.get("sung")]
-    jobs = [j for j in spec["jobs"] if j not in ready]
+    jobs = [j for j in spec["jobs"] if j not in ready and j not in band]
+    if band:
+        play(band)
     if jobs:
         sing(jobs, spec)
     if ready:

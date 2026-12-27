@@ -13,7 +13,7 @@ STYLES: dict[str, tuple[str, tuple[str, ...], str]] = {
     "punk": ("Raw emotional emo punk vocal",
              ("punk", "emo", "hardcore", "ska-punk"), "rock"),
     "metal": ("Symphonic metal operatic soprano/baritone", ("metal",), "rock"),
-    "rap": ("Melodic hip-hop sung-rap vocal",
+    "rap": ("Spoken word hip-hop rap vocal",
             ("rap", "hip hop", "hip-hop", "hiphop", "trap", "boom bap"),
             "hiphop"),
     "rnb": ("Silky contemporary R&B falsetto/belt", ("r&b", "rnb"), "pop"),
