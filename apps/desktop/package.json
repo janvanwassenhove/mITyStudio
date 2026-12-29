@@ -1,7 +1,7 @@
 {
   "name": "mitystudio-desktop",
   "productName": "mITyStudio",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Local-first AI music studio",
   "author": "Jan Vanwassenhove",
   "repository": {
