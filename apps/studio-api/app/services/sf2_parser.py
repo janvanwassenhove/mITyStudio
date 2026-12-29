@@ -374,4 +374,8 @@ def find_best_soundfont(track_type: str, family: str = ""
             if fit + extra > best_score:
                 best_score = fit + extra
                 best = (asset, preset)
-    return best
+    if best is None:
+        return None
+    # a file with only this instrument can be a much richer recording
+    from . import real_sounds
+    return real_sounds.deeper(*best) or best

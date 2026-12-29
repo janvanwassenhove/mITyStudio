@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 
 # marks the effects this module manages, so a re-mix replaces them instead of
 # stacking and a user's own effects are left alone
-_AUTO = vocal_sounds.AUTO
+AUTO = _AUTO = vocal_sounds.AUTO
 
 # per-track-type level (0-2, 1.0 = unity) and whether it may be panned for
 # width. The lead vocal sits on top; low end and kick stay centred; chordal
@@ -83,6 +83,39 @@ _ROOM = {"drums": 0.07, "keys": 0.12, "guitar": 0.12, "synth": 0.12,
          "strings": 0.2, "brass": 0.15}
 
 
+_PUNCH = {"jazz": 0.0, "bossa": 0.0, "ambient": 0.0, "ballad": 0.2}
+_DRIVE = {"rock": 5.0, "jazz": 1.3, "bossa": 1.3, "ballad": 1.5, "ambient": 1.3}
+_ELECTRONIC = ("dance", "synthwave")
+
+
+def _instrument_effects(track: Track, genre: str, kicks: bool) -> list[Effect]:
+    """What a player of this instrument brings along: at most one or two."""
+    from . import real_sounds
+    kind, own = real_sounds.kind_of(track)
+    fx: list[tuple[str, dict]] = []
+    if track.track_type == "drums":
+        if amount := _PUNCH.get(genre, 0.35):
+            fx.append(("punch", {"amount": amount}))
+    elif track.track_type == "guitar" and kind == "electric":
+        if genre == "funk":
+            fx.append(("wah", {"mix": 0.5}))
+        if own:       # recorded from the guitar itself; a bank has its amp in it
+            fx.append(("amp", {"drive": _DRIVE.get(genre, 2.0)}))
+    elif kind == "organ":
+        fx.append(("rotary", {"rate_hz": 6.5 if genre in (
+            "rock", "funk", "soul") else 0.9, "mix": 0.7}))
+    elif kind == "epiano":
+        fx.append(("tremolo", {"rate_hz": 4.5, "amount": 0.3}))
+    if kicks and genre in _ELECTRONIC \
+            and track.track_type in ("bass", "synth", "strings", "keys"):
+        # the breathing that belongs to dance music
+        fx.append(("kick_room", {"amount_db": 7.0, "release_seconds": 0.25}))
+    elif kicks and track.track_type == "bass":
+        fx.append(("kick_room", {"amount_db": 3.0, "release_seconds": 0.12}))
+    return [Effect(effect_type=k, params={**p, _AUTO: 1})  # type: ignore[arg-type]
+            for k, p in fx]
+
+
 def _auto_effects_for(track_type: str, genre: str,
                       sung: bool = False) -> list[Effect]:
     """The few effects a role genuinely benefits from — never a stack."""
@@ -121,6 +154,9 @@ def apply_default_mix(project: SongProject) -> list[str]:
     log_lines: list[str] = []
     pan_i = 0
     sung = any(t.track_type == "lead_vocal" for t in project.tracks)
+    kicks = any(n.midi_note in (35, 36) for t in project.tracks
+                if t.track_type == "drums" for c in t.clips
+                for n in c.note_events)
     # these levels assume instruments that are equally loud by themselves
     project.mix_settings.leveled = True
     for t in project.tracks:
@@ -140,13 +176,18 @@ def apply_default_mix(project: SongProject) -> list[str]:
         if t.track_type in ("lead_vocal", "backing_vocal"):
             vocal_sounds.put_on(project, t, t.vocal_sound)
             if t.track_type == "backing_vocal" and not t.vocal_sound:
-                # behind the lead: more room around it
+                # behind the lead: more room around it, no echo of its own
+                t.effects.effects = [
+                    e for e in t.effects.effects if e.effect_type
+                    != "echo_ends" or not e.params.get(_AUTO)]
                 for e in t.effects.effects:
                     if e.effect_type == "reverb" and e.params.get(_AUTO):
                         e.params["mix"] = min(e.params["mix"] * 2, 0.35)
         else:
-            t.effects.effects = kept + _auto_effects_for(t.track_type, genre,
-                                                          sung)
+            # the instrument with its own effects first, then its place in the
+            # room
+            t.effects.effects = kept + _instrument_effects(t, genre, kicks) \
+                + _auto_effects_for(t.track_type, genre, sung)
         log_lines.append(f"{t.name}: vol {t.volume:g}, pan {t.pan:g}"
                          + (f", +{len(t.effects.effects) - len(kept)} fx"
                             if len(t.effects.effects) > len(kept) else ""))

@@ -29,6 +29,16 @@ def _folder() -> Path:
     return get_config().analysis_cache_dir / "effects"
 
 
+def _kicks(project: SongProject) -> tuple[float, ...]:
+    """When the bass drum plays, in seconds."""
+    from .. import timing
+    beats = {round(c.start_beat + n.start_beat, 3)
+             for t in project.tracks if t.track_type == "drums" and not t.mute
+             for c in t.clips for n in c.note_events if n.midi_note in (35, 36)}
+    return tuple(round(timing.beats_to_seconds(project, b), 4)
+                 for b in sorted(beats))
+
+
 def stem_as_heard(project: SongProject, track: Track, stem: StemRef
                   ) -> tuple[Path, list[str]]:
     """The audio file of this track with its effects, and warnings."""
@@ -37,9 +47,12 @@ def stem_as_heard(project: SongProject, track: Track, stem: StemRef
               if e.enabled]
     if not active or not source.exists():
         return source, []
+    kicks = _kicks(project) if any(
+        e["effect_type"] == "kick_room" for e in active) else ()
     stat = source.stat()
     key = hashlib.sha256(json.dumps(
-        [EFFECTS_VERSION, stem.path, stat.st_mtime_ns, stat.st_size, active],
+        [EFFECTS_VERSION, stem.path, stat.st_mtime_ns, stat.st_size, active,
+         *([kicks] if kicks else [])],
         sort_keys=True).encode()).hexdigest()[:16]
     owner = re.sub(r"[^\w-]", "_",
                    f"{project.id}_{track.id}_{stem.stem_type}")
@@ -52,7 +65,7 @@ def stem_as_heard(project: SongProject, track: Track, stem: StemRef
 
     data, rate = read_audio(source)
     data = resample_linear(to_stereo(data), rate, RATE)
-    data, warnings = apply_effect_chain(data, RATE, track.effects)
+    data, warnings = apply_effect_chain(data, RATE, track.effects, kicks)
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_name(f"{out.stem}.{uuid.uuid4().hex[:6]}.part.wav")
     # 24 bits, and room above full scale is not needed after this: an effect

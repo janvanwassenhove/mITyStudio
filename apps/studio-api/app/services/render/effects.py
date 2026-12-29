@@ -3,6 +3,9 @@
 gain, pan (constant power), eq (3 bands), compressor, de-esser, reverb (a
 decaying room, by convolution), delay, doubler, chorus, distortion, robot,
 telephone and autotune (pitch-synchronous, so the voice keeps its character).
+And what belongs to an instrument: punch (drums), amp (guitar), rotary (organ),
+tremolo (electric piano), wah (funk), echo_ends (the last word of a line) and
+kick_room (bass that makes room for the bass drum).
 """
 from __future__ import annotations
 
@@ -371,6 +374,167 @@ def _fx_autotune(data: np.ndarray, rate: int, params: dict) -> np.ndarray:
     return _shift_pitch(data, rate, f0, 2 ** (off / 12), hop)
 
 
+def _as_loud(out: np.ndarray, data: np.ndarray) -> np.ndarray:
+    """An effect changes the sound, not how loud a track is in the mix."""
+    before, after = np.sqrt(np.mean(data ** 2)), np.sqrt(np.mean(out ** 2))
+    return out * (before / after) if after > 1e-9 else out
+
+
+def _shape(data: np.ndarray, rate: int, curve) -> np.ndarray:
+    """Filter with curve(log2 of the frequency), a gain per frequency."""
+    n = len(data)
+    gain = curve(np.log2(np.maximum(np.fft.rfftfreq(n, 1 / rate), 1.0)))
+    return np.stack([np.fft.irfft(np.fft.rfft(data[:, ch]) * gain, n)
+                     for ch in range(data.shape[1])], axis=1)
+
+
+def _above(logf: np.ndarray, hz: float, steep: float) -> np.ndarray:
+    return 1 / (1 + np.exp(-steep * (logf - np.log2(hz))))
+
+
+def _levels(data: np.ndarray, frame: int) -> np.ndarray:
+    m = len(data) // frame
+    return np.sqrt(np.mean(data[:m * frame].reshape(m, -1).astype(np.float64)
+                           ** 2, axis=1))
+
+
+def _fx_punch(data: np.ndarray, rate: int, params: dict) -> np.ndarray:
+    """A squashed copy under the drums: the hits stay as they are, what is
+    between them comes forward."""
+    amount = float(np.clip(params.get("amount", 0.35), 0.0, 1.0))
+    if amount == 0 or not np.any(data):
+        return data
+    usual = 20 * np.log10(np.sqrt(np.mean(data ** 2)) + 1e-9)
+    squashed = _fx_compressor(data, rate, {
+        "threshold_db": usual - 12, "ratio": 8, "attack_seconds": 0.004,
+        "release_seconds": 0.12, "makeup_db": 10})
+    return _as_loud(data + squashed * amount, data)
+
+
+def _fx_amp(data: np.ndarray, rate: int, params: dict) -> np.ndarray:
+    """A guitar amplifier: tubes that bend loud notes, and a loudspeaker that
+    has no very low and no very high tones."""
+    drive = float(np.clip(params.get("drive", 2.0), 1.0, 20.0))
+    mix = float(np.clip(params.get("mix", 1.0), 0.0, 1.0))
+    top = float(np.abs(data).max(initial=0.0))
+    if mix == 0 or top < 1e-6:
+        return data
+    x = _shape(data / top, rate, lambda f: 0.35 + 0.65 * _above(f, 250, 3))
+    x = np.tanh(x * drive + 0.12) - np.tanh(0.12)     # not the same up and down
+    x = _shape(x, rate, lambda f: _above(f, 85, 6) * (1 - _above(f, 4800, 7))
+               * (1 + 0.4 * np.exp(-0.5 * ((f - np.log2(120)) * 2.5) ** 2)
+                  + 0.5 * np.exp(-0.5 * ((f - np.log2(2600)) * 2) ** 2)))
+    return _as_loud(data * (1 - mix) + _as_loud(x, data) * mix, data)
+
+
+def _fx_rotary(data: np.ndarray, rate: int, params: dict) -> np.ndarray:
+    """The turning loudspeaker of an electric organ: the horn comes nearer and
+    goes away again, on the left when it is not on the right."""
+    speed = float(np.clip(params.get("rate_hz", 0.9), 0.3, 8.0))
+    mix = float(np.clip(params.get("mix", 0.7), 0.0, 1.0))
+    if mix == 0:
+        return data
+    mono, t = data.mean(axis=1, keepdims=True), np.arange(len(data)) / rate
+    low = _shape(mono, rate, lambda f: 1 - _above(f, 800, 6))[:, 0]
+    high = mono[:, 0] - low
+    out = np.zeros((len(data), 2))
+    for ch, side in enumerate((0.0, np.pi * 0.75)):
+        for part, hz, depth, ms in ((high, speed, 0.35, 0.45),
+                                    (low, speed * 0.83, 0.15, 0.2)):
+            turn = np.sin(2 * np.pi * hz * t + side)
+            out[:, ch] += _tap(part, (1 + ms * turn) / 1000 * rate) \
+                * (1 - depth * (0.5 + 0.5 * np.cos(2 * np.pi * hz * t + side)))
+    return _as_loud(data * (1 - mix) + _as_loud(out, data) * mix, data)
+
+
+def _fx_tremolo(data: np.ndarray, rate: int, params: dict) -> np.ndarray:
+    """Slowly from left to right and back, as in an old electric piano."""
+    hz = float(np.clip(params.get("rate_hz", 4.5), 0.2, 12.0))
+    amount = float(np.clip(params.get("amount", 0.35), 0.0, 1.0))
+    wave = np.sin(2 * np.pi * hz * np.arange(len(data)) / rate)
+    return data * np.stack([1 - amount * (0.5 + 0.5 * wave),
+                            1 - amount * (0.5 - 0.5 * wave)], axis=1) \
+        / (1 - amount / 2)
+
+
+def _fx_wah(data: np.ndarray, rate: int, params: dict) -> np.ndarray:
+    """A pedal that opens with every hard played note."""
+    mix = float(np.clip(params.get("mix", 0.6), 0.0, 1.0))
+    frame = max(int(0.005 * rate), 1)
+    if mix == 0 or len(data) < frame * 8 or not np.any(data):
+        return data
+    level = _levels(data, frame)
+    heard = level[level > 0.05 * level.max()]
+    want = np.clip(level / (1.6 * np.median(heard)), 0, 1)
+    open_, g = np.empty(len(want)), 0.0
+    for i, w in enumerate(want):
+        g += (w - g) * (0.35 if w > g else 0.04)
+        open_[i] = g
+    steps = 9
+    at = np.interp(np.arange(len(data)), (np.arange(len(open_)) + 0.5) * frame,
+                   open_) * (steps - 1)
+    wet = np.zeros_like(data, dtype=np.float64)
+    for k, hz in enumerate(np.geomspace(380, 2100, steps)):
+        share = np.maximum(1 - np.abs(at - k), 0)
+        if share.any():
+            wet += share[:, None] * _shape(data, rate, lambda f: 0.12 + np.exp(
+                -0.5 * ((f - np.log2(hz)) * 2.6) ** 2))
+    return _as_loud(data * (1 - mix) + _as_loud(wet, data) * mix, data)
+
+
+def _fx_echo_ends(data: np.ndarray, rate: int, params: dict) -> np.ndarray:
+    """An echo of the last word of a line only: it fills the silence after it
+    and never blurs the words."""
+    mix = float(np.clip(params.get("mix", 0.25), 0.0, 1.0))
+    frame = int(0.02 * rate)
+    if mix == 0 or len(data) < frame * 30:
+        return data
+    level = _levels(data, frame)
+    sings = level > 0.06 * np.percentile(level, 98) + 1e-6
+    send = np.zeros(len(level))
+    last, silent = -1, 0
+    for i, on in enumerate([*sings, *[False] * 25]):
+        if on:
+            last, silent = i, 0
+            continue
+        silent += 1
+        if silent == 25 and last >= 0:                  # half a second
+            send[max(0, last - 21):last + 4] = 1
+    send = np.convolve(send, np.ones(5) / 5, "same")
+    gate = np.interp(np.arange(len(data)), (np.arange(len(send)) + 0.5) * frame,
+                     send)[:, None]
+    words = data * gate
+    # softer and duller than the voice, or it sounds like a second singer
+    feedback = max(float(params.get("feedback", 0.35)), 0.05)
+    echo = _fx_delay(words, rate, {
+        "time_seconds": params.get("time_seconds", 0.5),
+        "feedback": feedback, "mix": 1.0}) - words
+    echo = _shape(echo, rate, lambda f: _above(f, 250, 4)
+                  * (1 - _above(f, 3800, 4)))
+    return data + echo / feedback * mix
+
+
+def _fx_kick_room(data: np.ndarray, rate: int, params: dict) -> np.ndarray:
+    """Steps back for a moment at every bass drum, so that both are heard."""
+    amount = float(np.clip(params.get("amount_db", 3.0), 0.0, 18.0))
+    release = float(np.clip(params.get("release_seconds", 0.12), 0.03, 1.0))
+    hits = params.get("hits") or ()
+    if amount == 0 or not len(hits):
+        return data
+    down, up = int(0.006 * rate), int(release * rate)
+    dip = np.concatenate([np.linspace(0, 1, down, endpoint=False),
+                          0.5 + 0.5 * np.cos(np.linspace(0, np.pi, up))])
+    depth = np.zeros(len(data))
+    for s in hits:
+        a = int(s * rate) - down
+        skip = max(0, -a)
+        part = dip[skip:max(skip, min(len(dip), len(data) - a))]
+        if len(part):
+            here = slice(a + skip, a + skip + len(part))
+            depth[here] = np.maximum(depth[here], part)
+    return data * (10 ** (-amount * depth / 20))[:, None]
+
+
 _PROCESSORS = {
     "autotune": _fx_autotune,
     "gain": _fx_gain,
@@ -385,6 +549,13 @@ _PROCESSORS = {
     "robot": _fx_robot,
     "telephone": _fx_telephone,
     "chorus": _fx_chorus,
+    "punch": _fx_punch,
+    "amp": _fx_amp,
+    "rotary": _fx_rotary,
+    "tremolo": _fx_tremolo,
+    "wah": _fx_wah,
+    "echo_ends": _fx_echo_ends,
+    "kick_room": _fx_kick_room,
 }
 
 
@@ -456,8 +627,10 @@ def limit(data: np.ndarray, rate: int, ceiling: float) -> np.ndarray:
 
 
 def apply_effect_chain(data: np.ndarray, rate: int,
-                       chain: EffectChain) -> tuple[np.ndarray, list[str]]:
-    """Apply enabled effects in order. Returns (audio, warnings)."""
+                       chain: EffectChain, kicks: tuple[float, ...] = ()
+                       ) -> tuple[np.ndarray, list[str]]:
+    """Apply enabled effects in order; `kicks` are the seconds at which the
+    bass drum of the song plays. Returns (audio, warnings)."""
     warnings: list[str] = []
     for effect in chain.effects:
         if not effect.enabled:
@@ -468,6 +641,8 @@ def apply_effect_chain(data: np.ndarray, rate: int,
             continue
         try:
             params, _ = known_params(effect.effect_type, effect.params)
+            if effect.effect_type == "kick_room":
+                params["hits"] = kicks
             data = proc(data, rate, params).astype(np.float32)
         except Exception as e:
             warnings.append(f"effect {effect.effect_type!r} failed: {e}")

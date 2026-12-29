@@ -556,7 +556,10 @@ export default {
       gain: 'Verstärkung', pan: 'Links / rechts', eq: 'Klangregler (EQ)', compressor: 'Kompressor',
       reverb: 'Hall', delay: 'Echo', distortion: 'Verzerrung', robot: 'Roboterstimme',
       telephone: 'Telefon', chorus: 'Chorus', autotune: 'Tonhöhenkorrektur',
-      deesser: 'De-Esser (weichere S)', doubler: 'Dopplung',
+      deesser: 'De-Esser (weichere S)', doubler: 'Dopplung', punch: 'Punch (Schlagzeug)',
+      amp: 'Gitarrenverstärker', rotary: 'Rotierender Lautsprecher (Orgel)',
+      tremolo: 'Tremolo (links und rechts)', wah: 'Wah-Pedal',
+      echo_ends: 'Echo nach dem letzten Wort', kick_room: 'Macht Platz für die Bassdrum',
     },
     param: {
       gain_db: 'Pegel (dB)', position: 'Links / rechts', low_gain_db: 'Tiefen (dB)',
@@ -568,7 +571,7 @@ export default {
       strength: 'Stärke', speed: 'Tempo', mid_freq: 'Mitten bei (Hz)', mid_q: 'Breite der Mitten',
       attack_seconds: 'Reagiert nach (s)', release_seconds: 'Lässt los nach (s)',
       eq_low_freq: 'Tiefen unter (Hz)', eq_high_freq: 'Höhen über (Hz)', amount: 'Stärke',
-      predelay_seconds: 'Beginnt nach (s)',
+      predelay_seconds: 'Beginnt nach (s)', amount_db: 'Wie weit zurück (dB)',
     },
   },
   checks: {
@@ -693,6 +696,12 @@ export default {
       mix: 'Jedes Instrument gemessen und ausbalanciert, alle im selben Raum',
       glue: 'Leichte Kompression und Wärme über dem ganzen Song',
       ending: 'Ein richtiges Ende statt eines abrupten Stopps',
+      amp: 'Durch einen Gitarrenverstärker: {tracks}',
+      rotary: 'Durch den rotierenden Lautsprecher einer Orgel: {tracks}',
+      tremolo: 'Bewegt sich sanft von links nach rechts: {tracks}',
+      wah: 'Mit einem Wah-Pedal gespielt: {tracks}', punch: 'Mehr Punch im Schlagzeug',
+      kick_room: 'Tritt bei jeder Bassdrum zurück, damit man beides hört: {tracks}',
+      echo_ends: 'Ein sanftes Echo nach dem letzten Wort einer Zeile',
     },
   },
 }

@@ -32,6 +32,14 @@ EFFECT_PARAMS: dict[str, dict[str, tuple[float, float, float]]] = {
                "rate_hz": (0.8, 0.05, 8)},
     "autotune": {"strength": (1, 0, 1), "speed": (0.8, 0.05, 1),
                  "root": (0, 0, 11), "minor": (0, 0, 1)},
+    "punch": {"amount": (0.35, 0, 1)},
+    "amp": {"drive": (2, 1, 20), "mix": (1, 0, 1)},
+    "rotary": {"mix": (0.7, 0, 1), "rate_hz": (0.9, 0.3, 8)},
+    "tremolo": {"amount": (0.35, 0, 1), "rate_hz": (4.5, 0.2, 12)},
+    "wah": {"mix": (0.6, 0, 1)},
+    "echo_ends": {"mix": (0.25, 0, 1), "time_seconds": (0.5, 0.01, 2),
+                  "feedback": (0.35, 0.05, 0.9)},
+    "kick_room": {"amount_db": (3, 0, 18), "release_seconds": (0.12, 0.03, 1)},
 }
 
 # names other tools use for the same knob

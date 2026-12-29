@@ -219,7 +219,7 @@ def test_recorded_sounds_replace_computer_ones(monkeypatch):
     assert {"what": "sound", "track": "Drums", "sound": "Nice"} in done
     cfg = _track(song, "Drums").instrument_config
     assert cfg.soundfont_asset_id == "f1" and not cfg.synth_patch and cfg.is_drum_kit
-    assert not any(d["track"] == "Tune" for d in done)      # a synth stays one
+    assert any(d["track"] == "Tune" for d in done)     # no synth in a pop band
     assert not fuller._recorded_sounds(_song("chiptune pop"))
 
 

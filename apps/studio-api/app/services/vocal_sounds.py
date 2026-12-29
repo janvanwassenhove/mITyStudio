@@ -28,10 +28,13 @@ def _room(mix: float, decay: float, predelay: float = 0.02) -> tuple:
                        "predelay_seconds": predelay})
 
 
+# the last word of a line comes back in the silence after it
+_ENDS = ("echo_ends", {"mix": 0.25, "time_seconds": 0.5, "feedback": 0.35})
+
 # The makeup gains are set so that a voice comes out of every sound equally
 # loud (about -14 dB), above the instruments. Measure again after a change.
 _POP = [_eq(-4, 1.5, 3), ("deesser", {"amount": 0.5}), _comp(-24, 3.5, 8),
-        ("doubler", {"mix": 0.2}), _room(0.13, 0.5, 0.03)]
+        ("doubler", {"mix": 0.2}), _ENDS, _room(0.13, 0.5, 0.03)]
 
 SOUNDS: dict[str, list[tuple[str, dict]]] = {
     "dry": [_eq(-3, 0, 1), _comp(-20, 2.5, 4.5)],
@@ -42,7 +45,7 @@ SOUNDS: dict[str, list[tuple[str, dict]]] = {
              _comp(-20, 2.5, 5.5), _room(0.15, 0.5)],
     "rock": [_eq(-4, 3, 1.5, 2500), _comp(-26, 5, 7.5),
              ("distortion", {"drive": 2.5, "mix": 0.2}),
-             ("doubler", {"mix": 0.15}), _room(0.1, 0.4)],
+             ("doubler", {"mix": 0.15}), _ENDS, _room(0.1, 0.4)],
     "hiphop": [_eq(-3, 2, 2.5, 3500), ("deesser", {"amount": 0.5}),
                _comp(-26, 5, 9.5), ("doubler", {"mix": 0.3}),
                ("delay", {"mix": 0.35, "time_seconds": 0.25, "feedback": 0.3}),

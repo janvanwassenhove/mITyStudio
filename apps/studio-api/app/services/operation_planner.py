@@ -70,7 +70,10 @@ def composing_rules() -> str:
   rewrite_lyrics + generate_melody with track_type lead_vocal. Finish with
   make_fuller: it chooses recorded sounds, makes it sound played, measures the
   levels and gives the song an ending. After that only change what the user
-  asks for: at most a few well-chosen effects.
+  asks for: at most a few well-chosen effects. It also puts on what belongs to
+  an instrument (amp on an electric guitar, rotary on an organ, tremolo on an
+  electric piano, wah in funk, punch on drums, kick_room on bass, echo_ends on
+  a voice): do not add those again.
 
 TEMPO — typical bpm per genre. If the user NAMES a tempo ("170 bpm", "make it
 slower"), that always wins — obey it exactly, even outside the range below.
@@ -92,6 +95,9 @@ COMPOSE LIKE A PRODUCER (use the asset data):
   • Built-in synth patches (carry a "synth_patch" field, soundfont "Built-in
     synth") — assign with assign_synth using that synth_patch id. These ALWAYS
     work, with zero setup, even when the user has no SoundFonts installed.
+  REAL INSTRUMENTS FIRST: write for drums, bass, guitar, piano, organ, strings
+  and brass. A synth track only in electronic styles (dance, synthwave,
+  chiptune) or when the user asks for one.
   An entry with "recommended_for" is the best recorded sound in the library
   for that part in this genre: use it, unless the user asks for another
   sound. Otherwise prefer a fitting SoundFont preset; use a synth patch when

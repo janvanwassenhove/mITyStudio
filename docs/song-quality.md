@@ -289,7 +289,7 @@ did; the studio shows that in plain words with a button to undo it.
 
 | Step | What | Where |
 |---|---|---|
-| Recorded sounds | Computer sounds and very small SoundFonts are replaced by the best one in the library. Not for electronic styles, not for synth tracks. | `fuller.py`, `sf2_parser.find_best_soundfont` |
+| Recorded sounds | Computer sounds and very small SoundFonts are replaced by the best one in the library. Not for electronic styles. See section 12. | `fuller.py`, `sf2_parser.find_best_soundfont` |
 | Played | Slow drift in timing and touch (1/f) shared by the band plus a little per player, joined notes, pedal that follows the harmony, swells, late vibrato. `mix_settings.feel`: "" (as written), tight, natural, loose. | `performance.py` |
 | Doubled | One or two parts are recorded twice, left and right. `track.double`. | `render/levels.py` |
 | Warm layer | A quiet strings track under the choruses, made from the chords that are played there. It follows when the chords change, until someone edits it. `track.made_by = "bed"`. | `fuller.py` |
@@ -305,3 +305,43 @@ Rules worth keeping:
 - `feel` and `leveled` are not part of the fingerprint of a voice or a band,
   or it would be sung again for nothing.
 - Sheet music gets no extra notes: no warm layer, no transitions.
+
+## 12. Real instruments first, and what belongs to them — STATUS: implemented
+
+**The richest recording of an instrument** (`services/real_sounds.py`). A
+complete bank spends little on each instrument; a file with only a guitar can
+hold every string at several strengths of playing. `find_best_soundfont` still
+decides *which* instrument a genre wants. After that `deeper()` looks for a
+richer recording of that same instrument: seconds of sample behind the preset
+and the number of recorded strengths, read from the file. A candidate
+
+- must be called that instrument, in the preset or the file name;
+- must have every note that the part plays;
+- **auditions**: FluidSynth plays a few notes and we measure whether each one
+  sounds, at a similar level and in tune. Downloaded files are often an octave
+  off or half empty. A drum kit must also have the balance of the kit it
+  replaces (a kit with far too soft hi-hats made the whole mix dull).
+
+What was measured is kept per file in the database. A sound from a file of its
+own is only replaced by a much richer one.
+
+Outside electronic music a synth part goes to a player: strings for long notes,
+keys otherwise. The planner is told the same: a synth track only in electronic
+styles or when the user asks for one.
+
+**Effects that belong to an instrument** (`mixing._instrument_effects`), put on
+by the mix, at most one or two per track:
+
+| effect | for | what it does |
+|---|---|---|
+| `punch` | drums (not jazz, bossa, ambient) | a squashed copy underneath |
+| `amp` | electric guitar recorded without amplifier | tubes and a loudspeaker |
+| `rotary` | organ | turning loudspeaker, fast in rock, funk and soul |
+| `tremolo` | electric piano | slowly left and right |
+| `wah` | electric guitar in funk | opens with every hard note |
+| `kick_room` | bass; everything that holds notes in dance music | steps back at the bass drum |
+| `echo_ends` | lead voice (pop and rock sound) | echo of the last word of a line only |
+
+They keep the loudness of a track, so the balance does not change. `kick_room`
+gets the times of the bass drum from the song (`stem_effects._kicks`).
+`fuller.VERSION` is 2, so songs that had the first version get the offer again.

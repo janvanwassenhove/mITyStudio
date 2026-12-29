@@ -44,8 +44,9 @@ def test_mix_gives_each_role_its_own_level_and_space():
     assert "compressor" in vocal_fx and "reverb" in vocal_fx
     assert len(vocal_fx) == len(set(vocal_fx))
     assert [e.effect_type for e in by["Bass"].effects.effects] == ["compressor"]
-    # drums only stand in the same room as the others
-    assert [e.effect_type for e in by["Drums"].effects.effects] == ["reverb"]
+    # drums get more punch and stand in the same room as the others
+    assert [e.effect_type for e in by["Drums"].effects.effects] \
+        == ["punch", "reverb"]
 
 
 def test_remixing_is_idempotent_and_keeps_user_effects():

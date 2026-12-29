@@ -15,10 +15,10 @@ from pathlib import Path
 
 from ..models.song import (Clip, InstrumentConfig, NoteEvent, Section,
                            SongProject, Track)
-from . import mixing, transitions
+from . import mixing, real_sounds, transitions
 from .genres import genre_profile
 
-VERSION = 1
+VERSION = 2                 # the same in stores/fuller.ts
 _ELECTRONIC = {"dance", "synthwave"}
 _SYNTHETIC_WORDS = re.compile(
     r"chip ?tune|8[- ]?bit|16[- ]?bit|electro|synth|techno|\b808\b", re.I)
@@ -62,6 +62,7 @@ def make_fuller(project: SongProject) -> list[dict]:
     done.append({"what": "feel_tight" if mix.feel == "tight" else "feel"})
     if mixing.apply_default_mix(project):
         done.append({"what": "mix"})
+    done += _players(project)
     mix.glue = True
     done.append({"what": "glue"})
     last = max(project.sections, key=lambda s: s.start_bar, default=None)
@@ -81,6 +82,13 @@ _WORDS = {
     "feel": "played with small human differences, joined notes, pedal and swells",
     "feel_tight": "played tight, with joined notes and swells",
     "mix": "levels measured and balanced, everything in one room",
+    "amp": "through a guitar amplifier: {tracks}",
+    "rotary": "through the turning loudspeaker of an organ: {tracks}",
+    "tremolo": "slowly moving from left to right: {tracks}",
+    "wah": "with a wah pedal: {tracks}",
+    "punch": "more punch in the drums",
+    "kick_room": "makes room for the bass drum: {tracks}",
+    "echo_ends": "an echo after the last word of a line",
     "glue": "light compression and warmth on the whole song",
     "ending": "a real ending",
 }
@@ -90,11 +98,25 @@ def in_words(done: list[dict]) -> str:
     return "; ".join(_WORDS[d["what"]].format(**d) for d in done)
 
 
+def _players(project: SongProject) -> list[dict]:
+    """The effects that belong to an instrument, as put on by the mix."""
+    out = []
+    for kind in ("amp", "rotary", "tremolo", "wah", "punch", "kick_room",
+                 "echo_ends"):
+        names = [t.name for t in project.tracks if any(
+            e.effect_type == kind and e.enabled and e.params.get(mixing.AUTO)
+            for e in t.effects.effects)]
+        if names:
+            out.append({"what": kind, "tracks": ", ".join(names)})
+    return out
+
+
 # --- sounds ------------------------------------------------------------------
 
 def _recorded_sounds(project: SongProject) -> list[dict]:
     """Recorded instruments from the user's library where the song still has a
-    computer sound, or a tiny one. What is good already stays."""
+    computer sound or a tiny one, and the richest recording of an instrument
+    where it has a plain one. A good sound of its own stays."""
     if synthetic(project):
         return []
     from . import asset_repo
@@ -112,24 +134,42 @@ def _recorded_sounds(project: SongProject) -> list[dict]:
 
     for t in project.tracks:
         cfg = t.instrument_config
-        if t.track_type not in _RECORDED or not any(
-                c.note_events for c in t.clips):
+        notes = [n for c in t.clips for n in c.note_events]
+        if t.track_type not in _RECORDED | {"synth"} or not notes:
             continue
         now = asset_repo.get_asset(cfg.soundfont_asset_id) \
             if cfg.soundfont_asset_id and not cfg.synth_patch else None
-        if now is not None and (now.is_missing is False) and quality(now) >= 1:
-            continue
-        match = find_best_soundfont(t.track_type, family)
+        drums = t.track_type == "drums"
+        if t.track_type == "synth":
+            if real_sounds.is_real(t):
+                continue
+            match = find_best_soundfont(_player_for(project, t, notes), family)
+        elif now is not None and not now.is_missing and quality(now) >= 1:
+            match = real_sounds.deeper(
+                now, {"bank": 128 if cfg.is_drum_kit else cfg.bank,
+                      "program": cfg.program},
+                () if drums else {n.midi_note for n in notes})
+        else:
+            match = find_best_soundfont(t.track_type, family)
         if match is None or quality(match[0]) < 2 \
                 or (now is not None and match[0].id == now.id):
             continue
         asset, preset = match
         t.instrument_config = InstrumentConfig(
             soundfont_asset_id=asset.id, bank=preset["bank"],
-            program=preset["program"], is_drum_kit=t.track_type == "drums")
+            program=preset["program"], is_drum_kit=drums)
         done.append({"what": "sound", "track": t.name,
                      "sound": preset["name"]})
     return done
+
+
+def _player_for(project: SongProject, track: Track, notes: list) -> str:
+    """Who plays a synthesizer part in a band without synthesizers: strings
+    for long notes, unless there are strings already; else someone on keys."""
+    long = sum(n.duration_beats for n in notes) / len(notes) >= 1.5
+    others = any(t.track_type == "strings" and t is not track and not t.made_by
+                 for t in project.tracks)
+    return "strings" if long and not others else "keys"
 
 
 # --- a second take -----------------------------------------------------------
@@ -145,8 +185,9 @@ def _double(project: SongProject) -> list[str]:
 
     def rank(t: Track) -> int:
         cfg = t.instrument_config
-        if t.track_type == "keys" and not cfg.synth_patch \
-                and cfg.program in (0, 1, 3):
+        if t.track_type == "keys" and not cfg.synth_patch and (
+                cfg.program in (0, 1, 3)
+                or real_sounds.kind_of(t)[0] in ("piano", "organ", "epiano")):
             return 9                      # a piano is wide by itself
         return {"guitar": 0, "synth": 1, "keys": 2, "brass": 3}.get(
             t.track_type, 9)

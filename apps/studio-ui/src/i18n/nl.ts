@@ -550,7 +550,10 @@ export default {
       gain: 'Versterking', pan: 'Links / rechts', eq: 'Toonregeling (EQ)',
       compressor: 'Compressor', reverb: 'Galm', delay: 'Echo', distortion: 'Vervorming',
       robot: 'Robotstem', telephone: 'Telefoon', chorus: 'Chorus', autotune: 'Toonhoogtecorrectie',
-      deesser: 'De-esser (zachtere s)', doubler: 'Verdubbeling',
+      deesser: 'De-esser (zachtere s)', doubler: 'Verdubbeling', punch: 'Slagkracht (drums)',
+      amp: 'Gitaarversterker', rotary: 'Draaiende luidspreker (orgel)',
+      tremolo: 'Tremolo (links en rechts)', wah: 'Wahpedaal',
+      echo_ends: 'Echo achter het laatste woord', kick_room: 'Maakt plaats voor de basdrum',
     },
     param: {
       gain_db: 'Niveau (dB)', position: 'Links / rechts', low_gain_db: 'Laag (dB)',
@@ -562,7 +565,7 @@ export default {
       strength: 'Sterkte', speed: 'Snelheid', mid_freq: 'Midden op (Hz)', mid_q: 'Breedte midden',
       attack_seconds: 'Reageert na (s)', release_seconds: 'Laat los na (s)',
       eq_low_freq: 'Laag is onder (Hz)', eq_high_freq: 'Hoog is boven (Hz)', amount: 'Hoeveelheid',
-      predelay_seconds: 'Begint na (s)',
+      predelay_seconds: 'Begint na (s)', amount_db: 'Hoe ver terug (dB)',
     },
   },
   checks: {
@@ -686,6 +689,12 @@ export default {
       mix: 'Elk instrument gemeten en in balans gebracht, allemaal in dezelfde ruimte',
       glue: 'Lichte compressie en warmte over het hele nummer',
       ending: 'Een echt einde in plaats van een abrupte stop',
+      amp: 'Door een gitaarversterker: {tracks}',
+      rotary: 'Door de draaiende luidspreker van een orgel: {tracks}',
+      tremolo: 'Beweegt zacht van links naar rechts: {tracks}',
+      wah: 'Gespeeld met een wahpedaal: {tracks}', punch: 'Meer slagkracht in de drums',
+      kick_room: 'Doet een stapje terug bij elke basdrum, zodat je beide hoort: {tracks}',
+      echo_ends: 'Een zachte echo achter het laatste woord van een zin',
     },
   },
 }

@@ -47,6 +47,9 @@ FluidSynth invocation: `fluidsynth -ni -g 0.7 -r 44100 -F out.wav font.sf2 in.mi
 is included as the General MIDI reference bank — it gives every track type a
 solid default preset. `.sf3` works because FluidSynth decompresses it on load.
 
+After that `real_sounds.deeper()` looks for a richer recording of the same
+instrument in the library, see [song-quality.md](song-quality.md) section 12.
+
 ### Why SoundFonts (and what would be "better")
 
 SoundFonts + FluidSynth are the right v1 choice for a local-first studio:
@@ -73,6 +76,13 @@ Implemented in pure numpy (`app/services/render/effects.py`):
 | `reverb` | mix, decay (comb bank) |
 | `delay` | time_seconds, feedback, mix |
 | `distortion` | drive, mix (tanh) |
+| punch | `amount` |
+| amp | `drive`, `mix` |
+| rotary | `mix`, `rate_hz` |
+| tremolo | `amount`, `rate_hz` |
+| wah | `mix` |
+| echo_ends (only the last word of a line) | `mix`, `time_seconds`, `feedback` |
+| kick_room (steps back at the bass drum) | `amount_db`, `release_seconds` |
 
 Chains apply in order at mixdown; stems on disk stay dry. The **master bus**
 has its own chain (`mix_settings.master_effects`, chat target

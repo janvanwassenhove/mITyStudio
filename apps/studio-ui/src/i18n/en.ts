@@ -528,7 +528,10 @@ export default {
       gain: 'Volume boost', pan: 'Left / right', eq: 'Tone (EQ)', compressor: 'Compressor',
       reverb: 'Reverb', delay: 'Echo', distortion: 'Distortion', robot: 'Robot voice',
       telephone: 'Telephone', chorus: 'Chorus', autotune: 'Pitch correction',
-      deesser: 'De-esser (softer s)', doubler: 'Doubling',
+      deesser: 'De-esser (softer s)', doubler: 'Doubling', punch: 'Punch (drums)',
+      amp: 'Guitar amplifier', rotary: 'Rotary speaker (organ)',
+      tremolo: 'Tremolo (left and right)', wah: 'Wah pedal', echo_ends: 'Echo after the last word',
+      kick_room: 'Makes room for the bass drum',
     },
     param: {
       gain_db: 'Level (dB)', position: 'Left / right', low_gain_db: 'Low (dB)',
@@ -540,7 +543,7 @@ export default {
       speed: 'Speed', mid_freq: 'Middle at (Hz)', mid_q: 'Middle width',
       attack_seconds: 'Reacts after (s)', release_seconds: 'Lets go after (s)',
       eq_low_freq: 'Low is below (Hz)', eq_high_freq: 'High is above (Hz)', amount: 'Amount',
-      predelay_seconds: 'Starts after (s)',
+      predelay_seconds: 'Starts after (s)', amount_db: 'How far back (dB)',
     },
   },
   checks: {
@@ -660,6 +663,12 @@ export default {
       mix: 'Every instrument measured and balanced, all in the same room',
       glue: 'Light compression and warmth over the whole song',
       ending: 'A real ending instead of a sudden stop',
+      amp: 'Through a guitar amplifier: {tracks}',
+      rotary: 'Through the turning speaker of an organ: {tracks}',
+      tremolo: 'Moves gently from left to right: {tracks}',
+      wah: 'Played with a wah pedal: {tracks}', punch: 'More punch in the drums',
+      kick_room: 'Steps back at every bass drum, so that you hear both: {tracks}',
+      echo_ends: 'A soft echo after the last word of a line',
     },
   },
 }

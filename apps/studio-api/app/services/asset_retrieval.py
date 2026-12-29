@@ -225,7 +225,9 @@ def retrieve_instruments(message: str, project: SongProject,
 
     # what the studio itself would choose for each part of the band
     from .sf2_parser import find_best_soundfont
-    for part in ("drums", "bass", "guitar", "keys", "strings", "brass", "synth"):
+    from .fuller import synthetic
+    parts = ["drums", "bass", "guitar", "keys", "strings", "brass"]
+    for part in parts + (["synth"] if synthetic(project) else []):
         match = find_best_soundfont(part, genre)
         if match:
             asset, preset = match

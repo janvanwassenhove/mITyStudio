@@ -7,7 +7,7 @@ import { useStudioStore } from './studio'
 /** One thing the studio did to the sound; `what` is a text key. */
 export interface SoundStep { what: string; track?: string; tracks?: string; sound?: string }
 
-const VERSION = 1           // of services/fuller.py
+const VERSION = 2           // of services/fuller.py
 const NO = 'mity.fuller.no'
 const PLAYS = ['drums', 'bass', 'guitar', 'keys', 'synth', 'strings', 'brass']
 

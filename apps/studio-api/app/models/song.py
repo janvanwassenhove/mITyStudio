@@ -20,7 +20,8 @@ ClipType = Literal["midi", "sample", "vocal"]
 
 EffectType = Literal["gain", "pan", "eq", "compressor", "reverb", "delay",
                      "distortion", "robot", "telephone", "chorus", "autotune",
-                     "deesser", "doubler"]
+                     "deesser", "doubler", "punch", "amp", "rotary",
+                     "tremolo", "wah", "echo_ends", "kick_room"]
 
 _NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 

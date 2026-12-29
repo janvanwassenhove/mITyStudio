@@ -562,7 +562,10 @@ export default {
       gain: 'Gain', pan: 'Gauche / droite', eq: 'Égaliseur', compressor: 'Compresseur',
       reverb: 'Réverbération', delay: 'Écho', distortion: 'Distorsion', robot: 'Voix de robot',
       telephone: 'Téléphone', chorus: 'Chorus', autotune: 'Correction de justesse',
-      deesser: 'Dé-esseur (s plus doux)', doubler: 'Doublage',
+      deesser: 'Dé-esseur (s plus doux)', doubler: 'Doublage', punch: 'Punch (batterie)',
+      amp: 'Ampli guitare', rotary: 'Haut-parleur rotatif (orgue)',
+      tremolo: 'Trémolo (gauche et droite)', wah: 'Pédale wah',
+      echo_ends: 'Écho après le dernier mot', kick_room: 'Laisse la place à la grosse caisse',
     },
     param: {
       gain_db: 'Niveau (dB)', position: 'Gauche / droite', low_gain_db: 'Graves (dB)',
@@ -575,7 +578,7 @@ export default {
       mid_q: 'Largeur des médiums', attack_seconds: 'Réagit après (s)',
       release_seconds: 'Relâche après (s)', eq_low_freq: 'Graves sous (Hz)',
       eq_high_freq: 'Aigus au-dessus de (Hz)', amount: 'Quantité',
-      predelay_seconds: 'Commence après (s)',
+      predelay_seconds: 'Commence après (s)', amount_db: 'Retrait (dB)',
     },
   },
   checks: {
@@ -700,6 +703,12 @@ export default {
       mix: 'Chaque instrument mesuré et équilibré, tous dans la même pièce',
       glue: 'Légère compression et chaleur sur tout le morceau',
       ending: 'Une vraie fin au lieu d\'un arrêt brusque',
+      amp: 'À travers un ampli guitare : {tracks}',
+      rotary: 'À travers le haut-parleur rotatif d\'un orgue : {tracks}',
+      tremolo: 'Se déplace doucement de gauche à droite : {tracks}',
+      wah: 'Joué avec une pédale wah : {tracks}', punch: 'Plus de punch dans la batterie',
+      kick_room: 'S\'efface à chaque coup de grosse caisse pour qu\'on entende les deux : {tracks}',
+      echo_ends: 'Un léger écho après le dernier mot d\'une phrase',
     },
   },
 }
