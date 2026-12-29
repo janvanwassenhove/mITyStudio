@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from ..models.operations import OP_REGISTRY, ChatOperation, OperationType
 from ..models.song import SongProject
-from . import asset_repo, genres
+from . import asset_repo, genres, song_view
 from .llm.provider import LlmProviderError, classify_llm_error, get_provider
 from .llm.settings import load_settings
 
@@ -131,8 +131,34 @@ COMPOSE LIKE A PRODUCER (use the asset data):
   installed from the Voices screen."""
 
 
+def _compact(data) -> str:
+    return json.dumps(data, ensure_ascii=False, separators=(", ", ": "))
+
+
+_LOOK = """
+LOOKING THINGS UP: you see the whole song except its single notes, and only the
+part of the library that seemed to fit. When you need more to do this well, ask
+for it first instead of guessing, and return no operations yet:
+{"reply": "", "operations": [], "look": {"sounds": "dusty vinyl drum loop",
+"notes": ["Bass"]}}
+"sounds" searches all instruments and samples (use English words), "notes" gives
+every note of the named tracks. You get the answer and may then act, using the
+ids from it too. Most requests do not need this.
+"""
+
+
+def _history_block(history) -> str:
+    if not history:
+        return ""
+    lines = [f"{'USER' if t.role == 'user' else 'YOU'}: "
+             f"{' '.join(t.text.split())[:600]}" for t in history[-8:]]
+    return ("\nEARLIER IN THIS CHAT (already dealt with; it tells you what the "
+            "user means by \"it\" or \"again\"):\n" + "\n".join(lines) + "\n")
+
+
 def build_system_prompt(project: SongProject, language: str = "en",
-                        message: str = "") -> str:
+                        message: str = "", history=None,
+                        may_look: bool = False) -> str:
     ctx = _asset_context(message, project)
     lang_name = _LANG_NAMES.get(language, "English")
     return f"""You are the song-planning engine of mITyStudio, a local music studio.
@@ -150,29 +176,74 @@ OPERATIONS (the complete studio capability set — params, then when to use):
 {_ops_block()}
 
 {composing_rules()}
-
-CURRENT PROJECT:
-{json.dumps({"title": project.title, "style": project.style, "bpm": project.bpm,
-             "key": project.key, "time_signature": project.time_signature,
-             "sections": [{"id": s.id, "name": s.name, "start_bar": s.start_bar,
-                           "length_bars": s.length_bars,
-                           **({"chords": [[c.symbol, c.beat] for c in s.chords]}
-                              if s.chords else {})} for s in project.sections],
-             "tracks": [{"id": t.id, "name": t.name, "track_type": t.track_type}
-                        for t in project.tracks],
-             "lyrics_lines": len(project.lyrics.lines)}, indent=1)}
+{_LOOK if may_look else ""}{_history_block(history)}
+CURRENT PROJECT (as it is now; clips count beats from the start of the song):
+{_compact(song_view.overview(project))}
 
 AVAILABLE ASSETS (the ONLY assets you may reference):
 library_summary describes the user's FULL library; the instruments/samples
 lists below it are the subset retrieved as most relevant to this request —
 already filtered for bpm/key fit. If nothing listed fits, use generate_*
 instead; never invent ids.
-{json.dumps(ctx, indent=1)}
+{_compact(ctx)}
 """
 
 
+LOOK_ROUNDS = 2
+_LOOK_NOTES = 24000        # characters: about three busy tracks
+
+
+def _look_up(project: SongProject, look: dict) -> str:
+    """What the AI asked to see: sounds from the whole library, or notes."""
+    from . import asset_retrieval
+    found: dict = {}
+    words = str(look.get("sounds") or "").strip()
+    if words:
+        found["instruments"] = asset_retrieval.retrieve_instruments(words, project)
+        found["samples"] = asset_retrieval.retrieve_samples(words, project)
+    names = look.get("notes") or []
+    room = _LOOK_NOTES
+    for name in names if isinstance(names, list) else [names]:
+        track = song_view.find_track(project, str(name))
+        if track is None:
+            found.setdefault("not_found", []).append(str(name))
+            continue
+        clips = [{"start_beat": c.start_beat, "notes": [
+            [n.midi_note, round(n.start_beat, 3), round(n.duration_beats, 3),
+             n.velocity] for n in c.note_events]}
+            for c in track.clips if c.note_events]
+        size = len(_compact(clips))
+        if size > room:
+            found.setdefault("too_long", []).append(track.name)
+            continue
+        room -= size
+        found.setdefault("notes [midi_note, start_beat in the clip, "
+                         "duration_beats, velocity]", {})[track.name] = clips
+    return _compact(found)
+
+
+def _ask(provider, system_prompt: str, message: str, project: SongProject,
+         may_look: bool) -> tuple[dict, dict | None]:
+    """The answer of the AI, after it looked up what it wanted to know."""
+    raw = provider.plan(system_prompt, message)
+    usage = dict(provider.last_usage) if provider.last_usage else None
+    seen = ""
+    for turn in range(LOOK_ROUNDS if may_look else 0):
+        look = raw.get("look")
+        if raw.get("operations") or not isinstance(look, dict) or not look:
+            break
+        seen += f"\n\nYOU LOOKED UP {_compact(look)}:\n{_look_up(project, look)}"
+        raw = provider.plan(system_prompt, message + seen + (
+            "\n\nNow answer the user; you cannot look up more."
+            if turn == LOOK_ROUNDS - 1 else ""))
+        for k in ("input_tokens", "output_tokens"):
+            if usage and provider.last_usage:
+                usage[k] = usage.get(k, 0) + provider.last_usage.get(k, 0)
+    return raw, usage
+
+
 def plan(project: SongProject, message: str,
-         language: str = "en"
+         language: str = "en", history=None, may_look: bool = False
          ) -> tuple[str, list[ChatOperation], list[str], dict | None]:
     """Returns (reply, valid_operations, validation_warnings, llm_usage)."""
     from . import ai_status
@@ -180,9 +251,10 @@ def plan(project: SongProject, message: str,
     provider = get_provider(settings)
     route = ai_status.chat_route(settings)
     via = {"via": route["name"], "billing": route["billing"]}
-    system_prompt = build_system_prompt(project, language, message)
+    system_prompt = build_system_prompt(project, language, message,
+                                        history, may_look)
     try:
-        raw = provider.plan(system_prompt, message)
+        raw, used = _ask(provider, system_prompt, message, project, may_look)
     except LlmProviderError as e:
         usage = {"model": settings.model, "input_tokens": 0,
                  "output_tokens": 0, "error_kind": classify_llm_error(str(e)),
@@ -197,5 +269,5 @@ def plan(project: SongProject, message: str,
         except ValidationError as e:
             warnings.append(f"operation {i} rejected: {e.errors()[0]['msg']}")
     reply = str(raw.get("reply", "")) or "Done."
-    usage = {**provider.last_usage, **via} if provider.last_usage else None
+    usage = {**used, **via} if used else None
     return reply, operations, warnings, usage

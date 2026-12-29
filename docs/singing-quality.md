@@ -50,6 +50,12 @@ its compressor and room take away (`test_mix_sound.py` checks it). In a song wit
 a lead voice the automatic mix sets the instruments 2 dB lower and a band at
 -17 dB. Up to 1.5 the effects left the voice 5 dB *below* the instruments.
 
+`GET /api/voice/singer/progress` says what the voice or the band is doing, for
+which song, how far it is and how many seconds are left. The worker is silent
+during its long steps, so `singer/pace.py` estimates from the amount of work and
+from how fast this computer was before (`analysis-cache/singer/pace.json`). The
+bar under the menu shows it on every screen.
+
 **Stop singing** ends the worker (`POST /api/voice/singer/stop`). The earlier
 voice stays, and playing does not start the singing again until asked.
 

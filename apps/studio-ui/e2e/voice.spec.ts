@@ -28,6 +28,8 @@ test.use({
     `--use-file-for-fake-audio-capture=${voiceFile()}`] },
 })
 
+const working = (page: Page, now: object) => page.route('**/api/voice/singer/progress', (r) => r.fulfill({ json: {
+  active: true, value: 0.4, kind: 'sing', name: 'My song', share: 0.4, elapsed: 65, left: 190, ...now } }))
 const singer = (page: Page, more: object) => page.route('**/api/voice/singer/status*', (r) => r.fulfill({ json: {
   installed: false, supported: true, installing: false, step: '', progress: 0, error: '', needed_gb: 25.5,
   min_vram_gb: 7.5, card: { name: 'Test card', vram_gb: 8 }, rendering: { active: false, stage: '', value: 0 }, ...more } }))
@@ -109,25 +111,31 @@ test('a demo voice can be chosen for a song', async ({ page, request }) => {
 
 test('the band plays while the voice is still being sung', async ({ page, request }) => {
   const id = await newSong(request, 'Singing along')
-  await singer(page, { installed: true, rendering: { active: true, stage: 'sing', value: 0.4 } })
+  await singer(page, { installed: true })
+  await working(page, { stage: 'sing' })
   const idle = { changed: false, vocals_pending: false, warnings: [], errors: [] }
   await page.route('**/render/auto?vocals=false', (r) => r.fulfill({ json: { ...idle, vocals_pending: true } }))
-  let sung = () => {}
+  let sung: (() => void) | undefined
   await page.route('**/render/auto?vocals=true', async (r) => {
     await new Promise<void>((ok) => { sung = ok })
     await r.fulfill({ json: { ...idle, warnings: ['Lead: a line was not sung'] } })
   })
   await openSong(page, id)
   await page.locator('.transport .play').click()
-  await expect(page.getByText('singing… 40%')).toBeVisible()
+  const bar = page.getByRole('progressbar', { name: en.singer.progress })
+  await expect(bar).toHaveJSProperty('value', 40)
+  await expect(page.getByText(en.singer.stage.sing)).toBeVisible()
+  await expect(page.getByText('40% · about 3 min to go')).toBeVisible()
   await expect(page.getByRole('button', { name: en.transport.pause })).toBeEnabled()
-  sung()
+  await expect.poll(() => !!sung).toBe(true)              // the song asked for it
+  sung!()
   await expect(page.getByRole('status').filter({ hasText: 'Lead: a line was not sung' })).toBeVisible()
 })
 
 test('singing can be stopped, and starts again only when asked', async ({ page, request }) => {
   const id = await newSong(request, 'Enough for now')
-  await singer(page, { installed: true, rendering: { active: true, stage: 'sing', value: 0.2 } })
+  await singer(page, { installed: true })
+  await working(page, { stage: 'sing' })
   const idle = { changed: false, vocals_pending: true, stopped: false, warnings: [], errors: [] }
   await page.route('**/render/auto?vocals=false', (r) => r.fulfill({ json: idle }))
   let asked = 0
@@ -262,11 +270,12 @@ test('a band takes the place of the separate instruments', async ({ page, reques
   const [drums] = song.tracks
   song.tracks.unshift({ ...drums, id: 'theband', name: 'Band', track_type: 'band', clips: [] })
   expect((await request.put(`/api/projects/${id}`, { data: song })).ok()).toBe(true)
-  await singer(page, { installed: true, rendering: { active: true, stage: 'band', value: 0.4 } })
+  await singer(page, { installed: true })
+  await working(page, { stage: 'band', kind: 'band' })
   const idle = { changed: false, vocals_pending: false, warnings: [], errors: [] }
   await page.route('**/render/auto?vocals=false', (r) => r.fulfill({ json: { ...idle, vocals_pending: true } }))
   let ready = false
-  let finish = () => {}
+  let finish: (() => void) | undefined
   await page.route('**/render/auto?vocals=true', async (r) => {
     await new Promise<void>((ok) => { finish = ok })
     ready = true
@@ -281,9 +290,10 @@ test('a band takes the place of the separate instruments', async ({ page, reques
   const parts = page.locator('.track-row.played')
   await expect(page.getByText(en.band.notYet)).toBeVisible()
   await page.locator('.transport .play').click()
-  await expect(page.getByText('the band is playing… 40%')).toBeVisible()
+  await expect(page.getByText(en.singer.stage.band)).toBeVisible()
   await expect(parts).toHaveCount(0)                       // the instruments sound until then
-  finish()
+  await expect.poll(() => !!finish).toBe(true)
+  finish!()
   await expect(parts).toHaveCount(2)
   await page.getByRole('button', { name: 'Mute Band' }).click()
   await expect(parts).toHaveCount(0)

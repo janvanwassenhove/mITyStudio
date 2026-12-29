@@ -23,7 +23,7 @@ from ...models.song import SongProject, Track
 from .. import timing
 from ..audio_io import read_audio, resample_linear, write_wav
 from ..lyric_text import resolve_lyrics_language, spelled, syllable_count
-from . import styles
+from . import pace, styles
 from .takes import version_path
 from . import DEMO_VOICES, HERE, LANGUAGES, home, python_exe
 
@@ -76,7 +76,8 @@ def stop_singing() -> bool:
 
 
 def render_progress() -> dict:
-    return dict(_progress)
+    return {**_progress, **(pace.estimate(_progress["value"])
+                            if _progress["active"] else {})}
 
 
 # --- cutting the track into phrases ------------------------------------------
@@ -319,6 +320,7 @@ def run_worker(jobs: list[dict], takes: int = 2, rounds: int = 2) -> list[str]:
         spec = Path(td) / "jobs.json"
         spec.write_text(json.dumps({"jobs": jobs, "takes": takes,
                                     "rounds": rounds}), encoding="utf-8")
+        pace.begin(jobs)
         _progress.update(active=True, stage="prepare", value=0.0)
         done, error = False, ""
         try:
@@ -344,6 +346,7 @@ def run_worker(jobs: list[dict], takes: int = 2, rounds: int = 2) -> list[str]:
             if not (done and keep_loaded):
                 close_worker()
             _progress.update(active=False, stage="", value=0.0)
+            pace.end(done)
         if _stop.is_set() and not done:
             raise SingerStopped("singing was stopped")
         if not done:
@@ -388,7 +391,7 @@ TEST_LINES = {
 }
 
 
-def sing_test_line(reference: Path, language: str) -> Path:
+def sing_test_line(reference: Path, language: str, name: str = "") -> Path:
     """One line in this voice, kept until the recordings change."""
     lang = language if language in TEST_LINES else "en"
     out = _cache_dir() / f"test_{lang}_{reference.stem}_v{SINGER_VERSION}.wav"
@@ -403,7 +406,7 @@ def sing_test_line(reference: Path, language: str) -> Path:
             t += 0.53
         run_worker([{"lang": lang, "bpm": 110, "mood": "", "gender": None,
                      "lyrics": [TEST_LINES[lang]], "notes": notes,
-                     "ref": str(reference), "out": str(out)}])
+                     "ref": str(reference), "out": str(out), "name": name}])
     return out
 
 
@@ -554,6 +557,8 @@ def sing(project: SongProject, track: Track, reference: Path,
         placed.append((ph, wavs))
     todo = [j for j in jobs.values() if not _finished(j)]
     if todo:
+        for j in todo:
+            j["name"] = project.title
         notes_log.extend(run_worker(todo))
     new = sum(not j["sung"] for j in todo)
     notes_log.insert(0, f"sang {new} phrase(s) in {s.lang}, "

@@ -56,13 +56,10 @@ export default {
     keyTip: 'musical key — new melodies/chords follow it; existing notes stay',
     label: 'Playback and tempo', tempo: 'Tempo (BPM)', more: 'Time signature, ruler and metronome',
     timeSig: 'Time signature', ruler: 'Ruler in', rulerBars: 'bars', rulerSeconds: 'seconds',
-    songs: 'Songs', singing: 'singing… {pct}%',
-    singingTip: 'You hear it as soon as it is ready. You can simply go on working and listening.',
-    stopSinging: 'Cancel this',
+    songs: 'Songs', stopSinging: 'Cancel this',
     stopSingingTip: 'Stop making the vocals or the band recording. What was there already stays.',
     singNow: 'Make it now',
     singNowTip: 'You stopped the vocals or the band. Click to make them after all.',
-    bandPlays: 'the band is playing… {pct}%',
   },
   ctx: {
     rename: 'Rename…', renamePrompt: 'New name:', duplicate: 'Duplicate', delete: 'Delete…',
@@ -582,6 +579,12 @@ export default {
       models: 'Downloading the model…', packages: 'Setting up the software…',
       test: 'Singing a first test line…',
     },
+    progress: 'Progress of the singing voice',
+    stage: {
+      prepare: 'Getting the singing voice ready.', sing: 'Singing the words to the melody.',
+      judge: 'Listening whether every word can be understood.',
+      voice: 'Giving the singing the chosen voice.', band: 'The band is recording the song.',
+    },
   },
   vocal: {
     fitsSong: 'Fits the song ({name})', suggested: '{name} (fits the song)', delivery: 'Power',
@@ -614,6 +617,7 @@ export default {
     notYet: 'Not played yet. Press play: the separate instruments sound until the band is ready.',
   },
   score: {
+    progress: 'Reading {name}',
     reading: '{name} is reading page {page} of {pages}. This takes a few minutes.',
     checking: '{name} is looking again at the bars that are in doubt…',
     building: 'Writing the song…', again: 'Something wrong? Read it again',
@@ -629,5 +633,8 @@ export default {
     brass: 'Brass', sax_winds: 'Sax & winds', voice_choir: 'Voices & choir',
     synth_lead: 'Synth lead', synth_pad: 'Synth pad', drum_kits: 'Drum kits',
     percussion: 'Percussion', fx: 'Effects', other: 'Other',
+  },
+  task: {
+    left: 'about {n} min to go', soon: 'less than a minute to go',
   },
 }

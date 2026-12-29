@@ -51,7 +51,8 @@ def chat(project_id: str, req: ChatRequest) -> ChatResponse:
             job={"kind": "generate_song", "job_id": job["id"]})
 
     reply, operations, warnings, usage = operation_planner.plan(
-        project, req.message, language=req.language)
+        project, req.message, language=req.language, history=req.history,
+        may_look=True)
     project, results = operation_session.apply_and_save(
         project, operations, warnings)
 

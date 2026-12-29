@@ -28,7 +28,7 @@ from .models.song import SongProject
 from .services import (ai_connect, arrangement_metrics, asset_repo,
                        asset_retrieval, live_band, mix_export,
                        operation_planner, operation_session, project_repo,
-                       voice_profiles)
+                       song_view, voice_profiles)
 
 log = logging.getLogger(__name__)
 
@@ -76,32 +76,9 @@ def _song_check(project: SongProject) -> dict:
 
 
 def _overview(project: SongProject) -> dict:
-    names = {s.id: s.name for s in project.sections}
-    return {
-        "id": project.id, "title": project.title, "style": project.style,
-        "bpm": project.bpm, "key": project.key,
-        "time_signature": project.time_signature,
-        "duration_seconds": round(project.duration_seconds(), 1),
-        "sections": [s.model_dump() for s in project.sections],
-        "tracks": [{
-            "id": t.id, "name": t.name, "track_type": t.track_type,
-            "instrument": t.instrument_config.model_dump(),
-            "volume": t.volume, "pan": t.pan, "mute": t.mute, "solo": t.solo,
-            "voice_profile_id": t.voice_profile_id,
-            "demo_voice": t.demo_voice, "vocal_style": t.vocal_style,
-            "vocal_genre": t.vocal_genre, "vocal_sound": t.vocal_sound,
-            "autotune": t.vocal_tune,
-            "effects": [e.effect_type for e in t.effects.effects if e.enabled],
-            "clips": [{"section": names.get(c.section_id, ""),
-                       "clip_type": c.clip_type, "start_beat": c.start_beat,
-                       "duration_beats": c.duration_beats,
-                       "notes": len(c.note_events)} for c in t.clips],
-        } for t in project.tracks],
-        "lyrics": [{"section": names.get(line.section_id, ""),
-                    "text": line.text} for line in project.lyrics.lines],
-        "band": live_band.info(project),
-        "song_check": _song_check(project),
-    }
+    return {"id": project.id, **song_view.overview(project),
+            "band": live_band.info(project),
+            "song_check": _song_check(project)}
 
 
 @server.tool(annotations=READ)
@@ -136,7 +113,8 @@ def create_project(title: str, style: str = "", bpm: float = 120,
 
 @server.tool(annotations=READ)
 def get_project(project_id: str) -> dict:
-    """A song's sections, tracks, clips, lyrics and what it still misses."""
+    """A song's sections, chords, tracks with their sound, volume, effects,
+    singer, samples and clips, the lyrics, the mix and what it still misses."""
     return _overview(_load(project_id))
 
 
@@ -145,18 +123,11 @@ def get_track_notes(project_id: str, track: str) -> dict:
     """The exact notes on one track (by name or id). Beats count from the
     start of each clip."""
     project = _load(project_id)
-    found = next((t for t in project.tracks if t.id == track
-                  or t.name.lower() == track.lower()), None)
+    found = song_view.find_track(project, track)
     if found is None:
         raise ToolError(f"track {track!r} not found — it has: "
                         + ", ".join(t.name for t in project.tracks))
-    return {"track": found.name, "clips": [
-        {"section_id": c.section_id, "start_beat": c.start_beat,
-         "duration_beats": c.duration_beats,
-         "notes": [{"midi_note": n.midi_note, "start_beat": n.start_beat,
-                    "duration_beats": n.duration_beats,
-                    "velocity": n.velocity} for n in c.note_events]}
-        for c in found.clips]}
+    return song_view.notes(found)
 
 
 @server.tool(annotations=READ)

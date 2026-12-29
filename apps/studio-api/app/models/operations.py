@@ -222,8 +222,15 @@ class OperationResult(BaseModel):
     error: str | None = None
 
 
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=4000)
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
+    # what was said before, oldest first: "a bit louder" needs it
+    history: list[ChatTurn] = Field(default_factory=list, max_length=20)
     language: str = "en"   # UI language — the assistant replies in it
 
 

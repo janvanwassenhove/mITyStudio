@@ -59,13 +59,10 @@ export default {
     keyTip: 'Tonart — neue Melodien/Akkorde folgen ihr; bestehende Noten bleiben',
     label: 'Wiedergabe und Tempo', tempo: 'Tempo (BPM)', more: 'Taktart, Lineal und Metronom',
     timeSig: 'Taktart', ruler: 'Lineal in', rulerBars: 'Takten', rulerSeconds: 'Sekunden',
-    songs: 'Songs', singing: 'singt… {pct} %',
-    singingTip: 'Du hörst es, sobald es fertig ist. Du kannst einfach weiterarbeiten und zuhören.',
-    stopSinging: 'Das abbrechen',
+    songs: 'Songs', stopSinging: 'Das abbrechen',
     stopSingingTip: 'Gesang oder Bandaufnahme nicht weiter erstellen. Was schon da war, bleibt.',
     singNow: 'Jetzt erstellen',
     singNowTip: 'Du hast Gesang oder Band gestoppt. Klicke, um sie doch zu erstellen.',
-    bandPlays: 'die Band spielt ein… {pct} %',
   },
   ctx: {
     rename: 'Umbenennen…', renamePrompt: 'Neuer Name:', duplicate: 'Duplizieren',
@@ -612,6 +609,12 @@ export default {
       models: 'Das Modell wird heruntergeladen…', packages: 'Die Software wird eingerichtet…',
       test: 'Eine erste Probezeile wird gesungen…',
     },
+    progress: 'Fortschritt der Singstimme',
+    stage: {
+      prepare: 'Die Singstimme wird vorbereitet.', sing: 'Singt den Text zur Melodie.',
+      judge: 'Hört, ob jedes Wort zu verstehen ist.',
+      voice: 'Gibt dem Gesang die gewählte Stimme.', band: 'Die Band spielt den Song ein.',
+    },
   },
   vocal: {
     fitsSong: 'Passend zum Lied ({name})', suggested: '{name} (passt zum Lied)', delivery: 'Kraft',
@@ -645,6 +648,7 @@ export default {
     notYet: 'Noch nicht eingespielt. Drücke auf Abspielen: Du hörst die einzelnen Instrumente, bis die Band fertig ist.',
   },
   score: {
+    progress: '{name} wird gelesen',
     reading: '{name} liest Seite {page} von {pages}. Das dauert ein paar Minuten.',
     checking: '{name} sieht sich zweifelhafte Takte noch einmal an…',
     building: 'Der Song wird geschrieben…', again: 'Stimmt etwas nicht? Noch einmal lesen',
@@ -660,5 +664,8 @@ export default {
     strings: 'Streicher', brass: 'Blechbläser', sax_winds: 'Sax und Holzbläser',
     voice_choir: 'Stimmen und Chor', synth_lead: 'Synth, Melodie', synth_pad: 'Synth, Fläche',
     drum_kits: 'Schlagzeuge', percussion: 'Percussion', fx: 'Effekte', other: 'Sonstige',
+  },
+  task: {
+    left: 'noch etwa {n} Min.', soon: 'weniger als eine Minute',
   },
 }

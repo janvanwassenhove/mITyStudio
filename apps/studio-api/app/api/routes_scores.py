@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import math
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,11 +30,20 @@ async def upload_score(file: UploadFile = File(...)) -> Asset:
                                  f"(supported: {', '.join(sorted(SCORE_EXTENSIONS))})")
     stem = re.sub(r"[^\w\- ]+", "_", Path(name).stem)[:80] or "score"
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    dest = cfg.scores_dir / f"{stem}_{stamp}{ext}"
     content = await file.read()
     if not content:
         raise HTTPException(422, "uploaded file is empty")
-    dest.write_bytes(content)
+    # two with the same name in one second: both are kept
+    n = 1
+    while True:
+        more = f"-{n}" if n > 1 else ""
+        dest = cfg.scores_dir / f"{stem}_{stamp}{more}{ext}"
+        try:
+            with dest.open("xb") as f:
+                f.write(content)
+            break
+        except FileExistsError:
+            n += 1
     asset = Asset(
         id=uuid.uuid4().hex, asset_type="score", filename=dest.name,
         original_path=str(dest),
@@ -53,11 +64,34 @@ class ImportToProjectRequest(BaseModel):
 
 # how far the reading of a photo or PDF is, by asset
 _progress: dict[str, dict] = {}
+_USUAL_SECONDS = 50.0      # of one step: the AI says nothing until it is done
+
+
+def _span(stage: str, page: int, pages: int) -> tuple[float, float]:
+    """Which part of the bar a step takes. The first page is read by itself,
+    the others together."""
+    if stage == "building":
+        return 0.96, 0.99
+    first = 0.95 if pages <= 1 else 0.55
+    low, high = (0.02, first) if page <= 1 else (first, 0.95)
+    middle = low + 0.6 * (high - low)
+    return (middle, high) if stage == "checking" else (low, middle)
+
+
+def _value(p: dict) -> float:
+    """Slower and slower towards the end of a step, never past it."""
+    gone = time.monotonic() - p["since"]
+    return p["low"] + (p["high"] - p["low"]) * (
+        1 - math.exp(-gone / _USUAL_SECONDS))
 
 
 @router.get("/{asset_id}/progress")
 def import_progress(asset_id: str) -> dict:
-    return _progress.get(asset_id, {"stage": ""})
+    p = _progress.get(asset_id)
+    if p is None:
+        return {"stage": ""}
+    return {"stage": p["stage"], "page": p["page"], "pages": p["pages"],
+            "value": round(_value(p), 3)}
 
 
 @router.post("/{asset_id}/import")
@@ -71,7 +105,15 @@ def import_score(asset_id: str, req: ImportToProjectRequest | None = None) -> di
         raise HTTPException(410, "score file is missing on disk")
 
     def tell(stage: str, page: int = 0, pages: int = 0) -> None:
-        _progress[asset_id] = {"stage": stage, "page": page, "pages": pages}
+        old = _progress.get(asset_id)
+        if old:
+            page, pages = page or old["page"], pages or old["pages"]
+        low, high = _span(stage, page, pages)
+        if old:                            # a bar never goes back
+            low = max(low, _value(old))
+        _progress[asset_id] = {"stage": stage, "page": page, "pages": pages,
+                               "low": low, "high": max(low, high),
+                               "since": time.monotonic()}
     try:
         result: ScoreImportResult = score_import.import_score(
             asset, tell, fresh=bool(req and req.fresh))

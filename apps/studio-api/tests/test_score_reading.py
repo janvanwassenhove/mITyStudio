@@ -361,3 +361,36 @@ def test_a_major_key_is_major():
     assert music_gen.parse_key("Ab major") == (8, False)
     assert music_gen.parse_key("F#m") == (6, True)
     assert music_gen.parse_key("D min") == (2, True)
+
+
+def test_the_bar_of_a_score_only_goes_forward(client, workspace, monkeypatch):
+    from app.api import routes_scores
+    from app.services.score_import import ScoreImportResult
+    now, seen = [0.0], []
+    monkeypatch.setattr(routes_scores.time, "monotonic", lambda: now[0])
+    asset = client.post("/api/scores/upload", files={
+        "file": ("sheet.png", b"x", "image/png")}).json()
+
+    def slow(a, tell, fresh=False):
+        for stage, page, pages in (("reading", 1, 2), ("checking", 0, 0),
+                                   ("reading", 2, 2), ("checking", 0, 0),
+                                   ("checking", 0, 0), ("building", 0, 0)):
+            tell(stage, page=page, pages=pages)
+            for _ in range(3):
+                p = client.get(f"/api/scores/{a.id}/progress").json()
+                seen.append(p["value"])
+                assert p["pages"] == 2
+                now[0] += 40
+        return ScoreImportResult(source_asset_id=a.id, format="vision")
+    monkeypatch.setattr(routes_scores.score_import, "import_score", slow)
+    client.post(f"/api/scores/{asset['id']}/import", json={})
+    assert seen == sorted(seen) and len(set(seen)) > 12
+    assert 0 < seen[0] < 0.05 and seen[-1] < 1
+    assert client.get(f"/api/scores/{asset['id']}/progress").json() == {"stage": ""}
+
+
+def test_two_scores_with_one_name_are_both_kept(client):
+    made = [client.post("/api/scores/upload", files={
+        "file": ("sheet.png", b"picture %d" % i, "image/png")}) for i in range(3)]
+    assert [r.status_code for r in made] == [201] * 3
+    assert len({r.json()["relative_path"] for r in made}) == 3

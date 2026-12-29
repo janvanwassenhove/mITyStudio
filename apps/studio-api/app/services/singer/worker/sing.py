@@ -801,6 +801,7 @@ def sing(jobs: list[dict], spec: dict) -> None:
         del vae
         free()
         stamp("takes decoded")
+        say("progress", stage="judge", value=round(base + width, 3))
         ears = shelf.take("ears", load_ears)
         stamp("listening")
         for j, w in audio:

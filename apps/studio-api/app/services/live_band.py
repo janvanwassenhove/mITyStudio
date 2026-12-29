@@ -310,7 +310,8 @@ def render(project: SongProject) -> dict:
                 "band": str(guide), "words": words_for(project, track),
                 "bpm": project.bpm, "key": project.key,
                 "beats": project.time_signature.split("/")[0],
-                "follow": FOLLOW,
+                "follow": FOLLOW, "name": project.title,
+                "seconds": round(len(written) / RATE),
                 "seed": 3 + track.band_take, "out": str(fresh)}])
             data, _ = read_audio(fresh)
             data = open_up(data)

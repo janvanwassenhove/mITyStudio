@@ -8,13 +8,13 @@ export interface AiCheck { id: string; ok: boolean; count: number; names?: strin
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Check, Circle, TriangleAlert } from 'lucide-vue-next'
-import { useScoreImport } from '../composables/scoreImport'
+import { useScoreImportStore } from '../stores/scoreImport'
 import { useAiStore } from '../stores/ai'
 import SingerCard from './SingerCard.vue'
 
 const props = defineProps<{ checks: AiCheck[] }>()
 const { t } = useI18n()
-const { photoNote } = useScoreImport()
+const { photoNote } = useScoreImportStore()
 const ai = useAiStore()
 
 const bad = computed(() => props.checks.filter((c) => !c.ok && !c.optional))

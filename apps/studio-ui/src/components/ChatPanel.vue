@@ -162,12 +162,21 @@ function sendExample(key: string) {
   void send()
 }
 
+/** What was said before, so that "a bit louder" means something to the AI. */
+function earlier() {
+  return messages.value.filter((m) => !m.failed && !m.usage?.error_kind).slice(-8).map((m) => {
+    const done = applied(m).map((o) => o.summary).join('; ')
+    return { role: m.role, text: (done ? `${m.text} [${done}]` : m.text).slice(0, 600) }
+  })
+}
+
 async function send() {
   const text = input.value.trim()
   if (!text || busy.value) return
   const projectId = studio.project?.id
   if (!projectId) return
   input.value = ''
+  const history = earlier()
   messages.value.push({ role: 'user', text })
   busy.value = true
   startThinking()
@@ -175,7 +184,7 @@ async function send() {
   scrollEl.value?.scrollTo({ top: scrollEl.value.scrollHeight })
   try {
     const res = await api.post<ChatResponse>(`/projects/${projectId}/chat`,
-      { message: text, language: currentLocale() })
+      { message: text, language: currentLocale(), history })
     const usage = (res as ChatResponse & { usage?: LlmUsage }).usage
     append(projectId, { role: 'assistant', text: res.reply,
                         operations: res.operations, usage })

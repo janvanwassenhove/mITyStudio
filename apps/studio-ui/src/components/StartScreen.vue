@@ -1,15 +1,15 @@
 <script setup lang="ts">
 /** First thing you see: say what you want to hear. Everything else is second. */
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Ellipsis, FileMusic, Music, PackageOpen, Plus, Sparkles } from 'lucide-vue-next'
 import { api, ApiError } from '../api/client'
-import type { Asset, ProjectSummary } from '../api/types'
+import type { ProjectSummary } from '../api/types'
 import { confirmAction } from '../composables/confirm'
 import { useMenu } from '../composables/menu'
-import { useScoreImport } from '../composables/scoreImport'
 import { useAiStore } from '../stores/ai'
 import { useGenerationStore } from '../stores/generation'
+import { useScoreImportStore } from '../stores/scoreImport'
 import { useStudioStore } from '../stores/studio'
 import AiBadge from './AiBadge.vue'
 import ContextMenu from './ContextMenu.vue'
@@ -60,21 +60,18 @@ function makeEmpty() {
   void run(t('start.starting'), async () => { await studio.createProject(t('start.untitled')) })
 }
 
-const { importScore, photoNote } = useScoreImport()
+const scores = useScoreImportStore()
+let here = true
+onUnmounted(() => { here = false })
 const scoreInput = ref<HTMLInputElement | null>(null)
-function fromScore(e: Event) {
+async function fromScore(e: Event) {
   const input = e.target as HTMLInputElement
   const f = input.files?.[0]
   input.value = ''
   if (!f) return
-  void run(t('assets.readingScore'), async () => {
-    const asset = await api.upload<Asset>('/scores/upload', f, f.name)
-    const r = await importScore(asset.id, f.name.replace(/\.[^.]+$/, ''), (text) => { busy.value = text })
-    if (!r.project_id) throw new ApiError(422, r.warnings.join('; ') || t('start.scoreFailed'))
-    await studio.refreshProjects()
-    await studio.openProject(r.project_id)
-    studio.notices = r.warnings
-  })
+  const job = await scores.start(f, f.name.replace(/\.[^.]+$/, ''))
+  // still waiting here: show the song. Gone elsewhere: the bar has a button.
+  if (job?.songId && here && !busy.value) await scores.open(job)
 }
 
 const bundleInput = ref<HTMLInputElement | null>(null)
@@ -165,9 +162,9 @@ async function remove(p: ProjectSummary) {
           <button :disabled="!!busy" @click="makeEmpty">
             <Plus :size="20" aria-hidden="true" /><span><strong>{{ t('start.empty') }}</strong>
               <span class="note">{{ t('start.emptyNote') }}</span></span></button>
-          <button :disabled="!!busy" @click="scoreInput?.click()">
+          <button :disabled="!!busy || scores.busy" @click="scoreInput?.click()">
             <FileMusic :size="20" aria-hidden="true" /><span><strong>{{ t('start.score') }}</strong>
-              <span class="note">{{ t('start.scoreNote') }} {{ photoNote() }}</span></span></button>
+              <span class="note">{{ t('start.scoreNote') }} {{ scores.photoNote() }}</span></span></button>
           <button :disabled="!!busy" @click="bundleInput?.click()">
             <PackageOpen :size="20" aria-hidden="true" /><span><strong>{{ t('start.bundle') }}</strong>
               <span class="note">{{ t('start.bundleNote') }}</span></span></button>

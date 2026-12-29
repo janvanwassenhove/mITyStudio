@@ -37,7 +37,7 @@ test('a photo of a score becomes a song and says what is in doubt', async ({ pag
   await page.route('**/api/settings/ai-status', (r) => r.fulfill({ json: {
     chat: { name: '', billing: 'none', ready: true, problem: '' },
     photo: { name: 'ChatGPT', billing: 'plan', ready: true, problem: '' } } }))
-  await page.route('**/api/scores/*/progress', (r) => r.fulfill({ json: { stage: 'reading', page: 1, pages: 2 } }))
+  await page.route('**/api/scores/*/progress', (r) => r.fulfill({ json: { stage: 'reading', page: 1, pages: 2, value: 0.3 } }))
   await page.route('**/api/scores/*/import', async (r) => {
     while (!done) await new Promise((ok) => setTimeout(ok, 50))
     await r.fulfill({ json: { project_id: id, warnings: ['check these bars against the paper: 4'] } })
@@ -47,7 +47,14 @@ test('a photo of a score becomes a song and says what is in doubt', async ({ pag
   await page.locator('input[accept*=".pdf"]').setInputFiles(
     { name: 'sheet.png', mimeType: 'image/png', buffer: Buffer.from('not a real picture') })
   await expect(page.getByRole('status').filter({ hasText: 'ChatGPT is reading page 1 of 2' })).toBeVisible()
+  const bar = page.getByRole('progressbar', { name: en.score.progress.replace('{name}', 'sheet') })
+  await expect(bar).toHaveJSProperty('value', 30)
+  // it goes on, and stays in sight, on another screen
+  await page.locator('.topnav a[href="/voices"]').click()
+  await expect(page.getByRole('heading', { name: en.voices.profiles, level: 1 })).toBeVisible()
+  await expect(bar).toBeVisible()
   done = true
+  await page.getByRole('button', { name: en.assets.openInStudio }).click()
   await expect(page.getByText('check these bars against the paper: 4')).toBeVisible()
 })
 
@@ -226,4 +233,78 @@ test('a missing Claude Code comes with instructions, and is found once it is the
   there = true
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(setup.getByText('install.ps1')).toBeHidden()
+})
+
+test('a score that cannot be read says so', async ({ page }) => {
+  await page.route('**/api/scores/*/import', (r) => r.fulfill({ status: 422,
+    json: { detail: { message: 'score could not be imported', warnings: ['no music could be read from this file'] } } }))
+  await page.goto('/?lang=en')
+  await page.locator('input[accept*=".pdf"]').setInputFiles(
+    { name: 'cat.png', mimeType: 'image/png', buffer: Buffer.from('not a real picture') })
+  await expect(page.getByRole('alert')).toHaveText('no music could be read from this file')
+  await page.getByRole('button', { name: en.common.close }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('the chat tells the AI what was said before', async ({ page, request }) => {
+  const id = await newSong(request, 'Again')
+  await openSong(page, id)
+  const sent: { history: { role: string; text: string }[] }[] = []
+  page.on('request', (r) => { if (r.url().endsWith('/chat')) sent.push(r.postDataJSON()) })
+  const say = async (text: string) => {
+    await page.locator('.rightbar textarea').fill(text)
+    await page.locator('.rightbar').getByRole('button', { name: en.chat.send, exact: true }).click()
+  }
+  await say('set tempo to 135 bpm')
+  await expect(page.locator('.bpm-num')).toHaveText('135')
+  await say('set tempo to 140 bpm')
+  await expect(page.locator('.bpm-num')).toHaveText('140')
+  expect(sent[0].history).toEqual([])
+  expect(sent[1].history.map((h) => h.role)).toEqual(['user', 'assistant'])
+  expect(sent[1].history[0].text).toBe('set tempo to 135 bpm')
+})
+
+test('a song that has ended plays again from the start', async ({ page, request }) => {
+  const id = await newSong(request, 'Encore')
+  await request.post(`/api/projects/${id}/render/auto?vocals=false`)
+  await openSong(page, id)
+  const play = page.getByRole('button', { name: en.transport.play, exact: true })
+  const pause = page.getByRole('button', { name: en.transport.pause, exact: true })
+  const at = () => page.evaluate(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const s = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s.get('playback')
+    return { now: s.playhead as number, end: s.duration as number }
+  })
+  await play.click()
+  await expect(pause).toBeVisible()
+  await page.evaluate(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const s = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s.get('playback')
+    s.seek(s.duration - 0.3)
+  })
+  await expect(play).toBeEnabled()
+  expect((await at()).now).toBe((await at()).end)
+  await play.click()
+  await expect(pause).toBeVisible()
+  await expect.poll(async () => (await at()).now).toBeGreaterThan(0.2)
+  expect((await at()).now).toBeLessThan((await at()).end / 2)
+})
+
+test('one slow track does not keep the others silent', async ({ page, request }) => {
+  const id = await newSong(request, 'Patience')
+  await request.post(`/api/projects/${id}/render/auto?vocals=false`)
+  const slow = (await stored(request, id)).tracks.at(-1).id
+  let release = () => {}
+  const held = new Promise<void>((ok) => { release = ok })
+  await page.route(`**/stems/${slow}/file*`, async (r) => { await held; await r.continue() })
+  await openSong(page, id)
+  await page.getByRole('button', { name: en.transport.play, exact: true }).click()
+  await expect(page.locator('.preparing')).toHaveText(en.transport.preparing)     // it says it is busy
+  await expect(page.getByRole('button', { name: en.transport.pause, exact: true })).toBeVisible()
+  const loaded = () => page.evaluate(() =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s.get('playback').stemsLoaded as number)
+  expect(await loaded()).toBe(1)
+  release()
+  await expect.poll(loaded).toBe(2)
 })

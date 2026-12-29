@@ -59,13 +59,10 @@ export default {
     keyTip: 'toonsoort — nieuwe melodieën/akkoorden volgen deze; bestaande noten blijven staan',
     label: 'Afspelen en tempo', tempo: 'Tempo (BPM)', more: 'Maatsoort, liniaal en metronoom',
     timeSig: 'Maatsoort', ruler: 'Liniaal in', rulerBars: 'maten', rulerSeconds: 'seconden',
-    songs: 'Nummers', singing: 'aan het zingen… {pct}%',
-    singingTip: 'Je hoort het zodra het klaar is. Je kunt gewoon verder werken en luisteren.',
-    stopSinging: 'Hiermee stoppen',
+    songs: 'Nummers', stopSinging: 'Hiermee stoppen',
     stopSingingTip: 'Stop met het maken van de zang of de band. Wat er al was, blijft.',
     singNow: 'Nu maken',
     singNowTip: 'Je hebt de zang of de band gestopt. Klik om ze alsnog te maken.',
-    bandPlays: 'de band speelt het in… {pct}%',
   },
   ctx: {
     rename: 'Hernoemen…', renamePrompt: 'Nieuwe naam:', duplicate: 'Dupliceren',
@@ -605,6 +602,12 @@ export default {
       models: 'Het model downloaden…', packages: 'De software klaarzetten…',
       test: 'Een eerste proefzin zingen…',
     },
+    progress: 'Voortgang van de zangstem',
+    stage: {
+      prepare: 'De zangstem wordt klaargezet.', sing: 'Zingt de tekst op de melodie.',
+      judge: 'Luistert of elk woord te verstaan is.', voice: 'Geeft de zang de gekozen stem.',
+      band: 'De band speelt het nummer in.',
+    },
   },
   vocal: {
     fitsSong: 'Past bij het nummer ({name})', suggested: '{name} (past bij het nummer)',
@@ -639,6 +642,7 @@ export default {
     notYet: 'Nog niet ingespeeld. Druk op afspelen: je hoort de losse instrumenten tot de band klaar is.',
   },
   score: {
+    progress: '{name} wordt gelezen',
     reading: '{name} leest bladzijde {page} van {pages}. Dit duurt enkele minuten.',
     checking: '{name} bekijkt de maten waarover twijfel is opnieuw…',
     building: 'Het nummer wordt geschreven…', again: 'Klopt er iets niet? Lees opnieuw',
@@ -654,5 +658,8 @@ export default {
     strings: 'Strijkers', brass: 'Koper', sax_winds: 'Sax en houtblazers',
     voice_choir: 'Stem en koor', synth_lead: 'Synth, melodie', synth_pad: 'Synth, tapijt',
     drum_kits: 'Drumstellen', percussion: 'Percussie', fx: 'Effecten', other: 'Overige',
+  },
+  task: {
+    left: 'nog ongeveer {n} min', soon: 'nog minder dan een minuut',
   },
 }

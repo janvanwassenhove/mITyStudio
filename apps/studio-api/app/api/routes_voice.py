@@ -94,6 +94,14 @@ def singer_status(log_lines: int = 40) -> dict:
     return status(log_lines)
 
 
+@router.get("/singer/progress")
+def singer_progress() -> dict:
+    """What the singing voice is doing right now, for which song or voice, how
+    far it is (`share`, 0-1) and how many seconds it still needs (`left`)."""
+    from ..services.singer.engine import render_progress
+    return render_progress()
+
+
 @router.post("/singer/install")
 def singer_install() -> dict:
     """Download and set up the singing voice in the background; poll
@@ -199,7 +207,7 @@ def test_voice(profile_id: str, req: VoiceTestRequest) -> FileResponse:
                             "recordings are kept")
     try:
         out = sing_test_line(build_reference(recordings_of(profile)),
-                             req.language)
+                             req.language, profile.name)
     except (SingerError, RuntimeError) as e:
         raise HTTPException(422, str(e))
     return FileResponse(out, media_type="audio/wav",

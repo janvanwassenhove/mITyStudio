@@ -1,14 +1,13 @@
 <script setup lang="ts">
 /** Your sheet music, and one button to make a song of it. */
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { Eye, FileMusic, FileText, Music } from 'lucide-vue-next'
-import { api, ApiError } from '../api/client'
+import { api } from '../api/client'
 import type { Asset } from '../api/types'
-import { useScoreImport } from '../composables/scoreImport'
 import { useAiStore } from '../stores/ai'
-import { useStudioStore } from '../stores/studio'
+import { useScoreImportStore, type ScoreJob } from '../stores/scoreImport'
 import BaseDialog from './BaseDialog.vue'
 
 const props = defineProps<{ reload?: number }>()
@@ -16,8 +15,7 @@ const emit = defineEmits<{ empty: [boolean] }>()
 const { t } = useI18n()
 const router = useRouter()
 const ai = useAiStore()
-const studio = useStudioStore()
-const { importScore, photoNote } = useScoreImport()
+const store = useScoreImportStore()
 
 const PICTURES = ['.jpg', '.jpeg', '.png']
 const needsAi = (a: Asset) => a.extension === '.pdf' || PICTURES.includes(a.extension)
@@ -34,34 +32,16 @@ onMounted(() => { void load(); void ai.refresh() })
 watch(() => props.reload, load)
 
 const viewing = ref<Asset | null>(null)
-interface Result { text: string; bad?: boolean; song?: string; notes: string[] }
-const results = ref<Record<string, Result>>({})
-const busy = ref('')
-
-async function make(a: Asset, fresh = false) {
-  busy.value = a.id
-  const say = (text: string) => { results.value[a.id] = { text, notes: [] } }
-  try {
-    const r = await importScore(a.id, title(a), say, fresh)
-    results.value[a.id] = r.project_id
-      ? { text: t('assets.songCreated'), song: r.project_id, notes: r.warnings }
-      : { text: r.warnings.join('; ') || t('start.scoreFailed'), bad: true, notes: [] }
-    if (r.project_id) await studio.refreshProjects()
-  } catch (e) {
-    results.value[a.id] = { bad: true, notes: [],
-      text: e instanceof ApiError && typeof e.detail === 'string' ? e.detail : String(e) }
-  } finally { busy.value = '' }
-}
-async function open(r: Result) {
-  await studio.openProject(r.song!)
-  studio.notices = r.notes
+const jobs = computed(() => store.jobs)
+async function open(job: ScoreJob) {
+  await store.open(job)
   void router.push('/')
 }
 </script>
 
 <template>
   <div class="scores">
-    <p v-if="scores.some(needsAi)" class="note">{{ photoNote() }}
+    <p v-if="scores.some(needsAi)" class="note">{{ store.photoNote() }}
       <RouterLink v-if="ai.photo && !ai.photo.ready" to="/settings#ai">{{ t('ai.fix') }}</RouterLink></p>
     <article v-for="a in scores" :key="a.id" class="panel">
       <button class="thumb" :disabled="!needsAi(a)" :aria-label="t('assets.view', { name: title(a) })" @click="viewing = a">
@@ -71,16 +51,19 @@ async function open(r: Result) {
       <div class="txt">
         <h2 :title="a.filename">{{ title(a) }}</h2>
         <p class="note">{{ a.extension.slice(1).toUpperCase() }}</p>
-        <p v-if="results[a.id]" :class="results[a.id].bad ? 'err-box' : 'note'" role="status">{{ results[a.id].text }}</p>
-        <ul v-if="results[a.id]?.notes.length" class="note">
-          <li v-for="n in results[a.id].notes" :key="n">{{ n }}</li></ul>
+        <template v-if="jobs[a.id]">
+          <p :class="jobs[a.id].status === 'error' ? 'err-box' : 'note'">{{ jobs[a.id].text }}</p>
+          <progress v-if="jobs[a.id].status === 'running'" max="1" :value="jobs[a.id].value" aria-hidden="true" />
+          <ul v-if="jobs[a.id].notes.length" class="note">
+            <li v-for="n in jobs[a.id].notes" :key="n">{{ n }}</li></ul>
+        </template>
         <div class="acts">
-          <template v-if="results[a.id]?.song">
-            <button class="primary" @click="open(results[a.id])">{{ t('assets.openInStudio') }}</button>
-            <button v-if="needsAi(a)" :disabled="!!busy" @click="make(a, true)">{{ t('score.again') }}</button>
+          <template v-if="jobs[a.id]?.songId">
+            <button class="primary" @click="open(jobs[a.id])">{{ t('assets.openInStudio') }}</button>
+            <button v-if="needsAi(a)" :disabled="store.busy" @click="store.start(a, title(a), true)">{{ t('score.again') }}</button>
           </template>
-          <button v-else class="primary" :disabled="!!busy || (needsAi(a) && !ai.photo?.ready)" @click="make(a)">
-            <Music class="icon" :size="15" aria-hidden="true" /> {{ busy === a.id ? t('assets.reading') : t('assets.turnIntoSong') }}</button>
+          <button v-else class="primary" :disabled="store.busy || (needsAi(a) && !ai.photo?.ready)" @click="store.start(a, title(a))">
+            <Music class="icon" :size="15" aria-hidden="true" /> {{ jobs[a.id]?.status === 'running' ? t('assets.reading') : t('assets.turnIntoSong') }}</button>
           <button v-if="needsAi(a)" @click="viewing = a"><Eye class="icon" :size="15" aria-hidden="true" /> {{ t('assets.show') }}</button>
         </div>
       </div>
@@ -101,6 +84,7 @@ article { display: flex; gap: 18px; padding: 14px; flex: none; }
 .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 h2 { margin: 0; font-size: var(--font-lg); overflow-wrap: anywhere; }
 ul { margin: 0; padding-left: 18px; }
+progress { width: 100%; max-width: 420px; height: 10px; accent-color: var(--accent-fill); }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; }
 iframe { width: 100%; height: 74vh; border: 0; background: #fff; border-radius: var(--radius-md); }
 .full { max-width: 100%; }

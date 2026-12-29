@@ -10,6 +10,8 @@ import { canSelfUpdate, dismissUpdate, initUpdateWatcher, installUpdate,
          updatePhase, updateVersion } from './composables/updates'
 import CountdownOverlay from './components/CountdownOverlay.vue'
 import ConfirmHost from './components/ConfirmHost.vue'
+import ScoreBar from './components/ScoreBar.vue'
+import SingerBar from './components/SingerBar.vue'
 
 const health = ref<HealthResponse | null>(null)
 const healthError = ref('')
@@ -115,6 +117,8 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
         <button class="up-btn ghost" @click="dismissUpdate">{{ $t('common.close') }}</button>
       </template>
     </div>
+    <ScoreBar />
+    <SingerBar />
     <main id="main" class="main" tabindex="-1">
       <RouterView />
     </main>

@@ -82,7 +82,9 @@ text notation; `services/score_song.py` makes the song. The AI never composes.
   the chords of the sheet. `set_chords` changes them, `change_key` moves them.
 - Readings are kept in `analysis-cache/scores`; `{"fresh": true}` on
   `POST /api/scores/{id}/import` reads again. Reading takes one to three
-  minutes a page; `GET /api/scores/{id}/progress` tells how far it is.
+  minutes a page; `GET /api/scores/{id}/progress` tells how far it is
+  (`value`, 0-1, only goes forward). The bar under the menu shows it on every
+  screen (`stores/scoreImport.ts`).
 
 Not read: grace notes, dynamics, articulation, ornaments. At most 12 pages.
 

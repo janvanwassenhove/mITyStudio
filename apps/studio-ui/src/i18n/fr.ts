@@ -61,13 +61,10 @@ export default {
     keyTip: 'tonalité — les nouvelles mélodies/accords la suivent ; les notes existantes restent',
     label: 'Lecture et tempo', tempo: 'Tempo (BPM)', more: 'Mesure, règle et métronome',
     timeSig: 'Mesure', ruler: 'Règle en', rulerBars: 'mesures', rulerSeconds: 'secondes',
-    songs: 'Chansons', singing: 'chant en cours… {pct} %',
-    singingTip: 'Vous l’entendrez dès que c’est prêt. Vous pouvez continuer à travailler et à écouter.',
-    stopSinging: 'Interrompre ceci',
+    songs: 'Chansons', stopSinging: 'Interrompre ceci',
     stopSingingTip: 'Arrêter la création du chant ou du groupe. Ce qui existait déjà reste.',
     singNow: 'Créer maintenant',
     singNowTip: 'Vous avez arrêté le chant ou le groupe. Cliquez pour les créer quand même.',
-    bandPlays: 'le groupe joue… {pct} %',
   },
   ctx: {
     rename: 'Renommer…', renamePrompt: 'Nouveau nom :', duplicate: 'Dupliquer',
@@ -618,6 +615,12 @@ export default {
       models: 'Téléchargement du modèle…', packages: 'Préparation du logiciel…',
       test: 'Première phrase d’essai…',
     },
+    progress: 'Progression de la voix chantée',
+    stage: {
+      prepare: 'Préparation de la voix chantée.', sing: 'Chante les paroles sur la mélodie.',
+      judge: 'Vérifie que chaque mot est compréhensible.',
+      voice: 'Donne au chant la voix choisie.', band: 'Le groupe enregistre la chanson.',
+    },
   },
   vocal: {
     fitsSong: 'Adapté à la chanson ({name})', suggested: '{name} (adapté à la chanson)',
@@ -652,6 +655,7 @@ export default {
     notYet: 'Pas encore joué. Lancez la lecture : vous entendez les instruments séparés jusqu’à ce que le groupe soit prêt.',
   },
   score: {
+    progress: 'Lecture de {name}',
     reading: '{name} lit la page {page} sur {pages}. Cela prend quelques minutes.',
     checking: '{name} revoit les mesures douteuses…', building: 'Écriture du morceau…',
     again: 'Une erreur ? Relire la partition',
@@ -667,5 +671,8 @@ export default {
     strings: 'Cordes', brass: 'Cuivres', sax_winds: 'Sax et bois', voice_choir: 'Voix et chœur',
     synth_lead: 'Synthé, mélodie', synth_pad: 'Synthé, nappe', drum_kits: 'Batteries',
     percussion: 'Percussions', fx: 'Effets', other: 'Autres',
+  },
+  task: {
+    left: 'encore {n} min environ', soon: 'moins d’une minute',
   },
 }

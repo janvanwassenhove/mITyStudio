@@ -39,6 +39,13 @@ mornings, with horns, and export it as WAV."*
 
 There is no tool to delete a project, change settings or read API keys.
 
+`get_project` gives the whole song in words (`services/song_view.py`): sections
+with chords, every track with its sound, volume, pan, effects and settings,
+singer, samples, lyrics and the mix. Notes are only counted; `get_track_notes`
+gives them. The in-app chat gets the same view, the last eight messages of the
+conversation, and may look up notes or search the library before it answers
+(`services/operation_planner.py`). Neither can hear audio.
+
 ## How it works
 
 - `app/mcp_server.py` is a separate process that the AI app starts over stdio.

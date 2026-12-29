@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { PlaybackManifest } from '../api/types'
-import type { SingerStatus } from '../composables/singer'
 import * as synth from '../lib/synth'
 import { useStudioStore } from './studio'
 
@@ -22,12 +21,15 @@ export const usePlaybackStore = defineStore('playback', () => {
   const playing = ref(false)
   const playhead = ref(0) // seconds
   const stemsLoaded = ref(0)
-  const preparing = ref(false)      // auto-render in progress
+  // Both by song: another song must not have to wait for this one.
+  const loadingId = ref('')         // play was pressed, the sound is on its way
+  const preparingId = ref('')       // auto-render in progress
+  const isOpen = (id: string) => !!id && studio.manifest?.project_id === id
+  const loading = computed(() => isOpen(loadingId.value))
+  const preparing = computed(() => isOpen(preparingId.value))
   const singing = ref(false)        // the singer takes minutes: never blocks playing
-  const singProgress = ref(0)
-  const singStage = ref('')         // 'band' while the band plays
   const singingStopped = ref(false) // by the user: wait until they ask again
-  let singAfter = false             // asked for more while it was singing
+  let singNext = ''                 // the song that asked while it was singing
   const renderWarnings = ref<string[]>([])
   const metronome = ref(false)
 
@@ -238,31 +240,49 @@ export const usePlaybackStore = defineStore('playback', () => {
     return m.stems ?? []
   }
 
-  async function loadStems() {
-    const m = studio.manifest
-    buffers = new Map()
-    stemsLoaded.value = 0
-    if (!m) return
+  const PATIENCE = 1500       // ms; a slow track joins later
+  let onTheWay = new Set<string>()
+
+  /** Fetch the audio of every track. With `patience` it returns once that time
+   *  is over and something can be heard; the other tracks join in time. */
+  async function loadStems(m: PlaybackManifest, patience = 0) {
     if (!ctx) ctx = new AudioContext()
+    const mine = new Map<string, AudioBuffer>()
+    const waiting = new Set(manifestStems(m).map((s) => s.track_id))
+    let handedOver = false
     // A stem that fails to load is a track you silently cannot hear — the
     // hardest kind of bug to report ("the vocal is missing"). Never swallow
     // it: name the track in renderWarnings so it shows up in the UI.
-    const failures: string[] = []
     const trackName = (id: string) =>
       studio.project?.tracks.find((t) => t.id === id)?.name ?? id.slice(0, 8)
-    await Promise.all(manifestStems(m).map(async (s) => {
+    const jobs = manifestStems(m).map(async (s) => {
+      const effects = effectsOf().get(s.track_id) ?? ''
       try {
-        const effects = effectsOf().get(s.track_id) ?? ''
-        buffers.set(s.track_id, await fetchStem(m.project_id, s.track_id))
+        const buf = await fetchStem(m.project_id, s.track_id)
+        mine.set(s.track_id, buf)
+        if (handedOver && buffers !== mine) return      // another song, or newer audio
         heardEffects.set(s.track_id, effects)
-        stemsLoaded.value = buffers.size
+        if (!handedOver) return
+        stemsLoaded.value = mine.size
+        if (!playing.value) return
+        startSource(s.track_id, buf, startedAtSongTime + ctx!.currentTime - startedAtCtxTime)
+        applyMixer(false)
       } catch (e) {
-        failures.push(`${trackName(s.track_id)}: ${e instanceof Error ? e.message : 'audio could not be decoded'}`)
-      }
-    }))
-    if (failures.length) {
-      renderWarnings.value = [...renderWarnings.value, ...failures]
-    }
+        if (studio.manifest?.project_id !== m.project_id) return
+        renderWarnings.value = [...renderWarnings.value,
+          `${trackName(s.track_id)}: ${e instanceof Error ? e.message : 'audio could not be decoded'}`]
+      } finally { waiting.delete(s.track_id) }
+    })
+    const all = Promise.all(jobs)
+    if (patience) {
+      await Promise.race([all, new Promise((ok) => setTimeout(ok, patience))])
+      while (!mine.size && waiting.size) await new Promise((ok) => setTimeout(ok, 50))
+    } else await all
+    if (studio.manifest?.project_id !== m.project_id) return
+    buffers = mine
+    onTheWay = waiting
+    handedOver = true
+    stemsLoaded.value = mine.size
   }
 
   function stopSources() {
@@ -288,7 +308,8 @@ export const usePlaybackStore = defineStore('playback', () => {
     await synth.loadPatches()
     const spb = 60 / m.bpm
     for (const track of p.tracks) {
-      if (!synth.isSynthTrack(track) || buffers.has(track.id) || played.value.has(track.id)) continue
+      if (!synth.isSynthTrack(track) || buffers.has(track.id)
+          || onTheWay.has(track.id) || played.value.has(track.id)) continue
       const spec = synth.getPatch(synth.patchIdForTrack(track))
       if (!spec) continue
       const gain = ensureChain(track.id).gain
@@ -319,21 +340,25 @@ export const usePlaybackStore = defineStore('playback', () => {
 
   async function play() {
     const m = studio.manifest
-    if (!m || playing.value || preparing.value) return
+    if (!m || playing.value || loading.value || preparing.value) return
+    if (playhead.value >= duration.value - 0.05) playhead.value = 0     // it had ended
     // start INSTANTLY: existing stems play, and any instrument track without a
     // fresh stem sounds live via the built-in synth — no wait for a render
-    await startPlayback(m)
+    loadingId.value = m.project_id
+    try { await startPlayback(m) } finally { if (loadingId.value === m.project_id) loadingId.value = '' }
+    if (studio.manifest?.project_id !== m.project_id) return
     // then refresh stems in the background and hand off to them when ready, so
     // the final sound is the true render without ever blocking playback
     if (m.clips.length > 0) {
-      preparing.value = true
+      preparingId.value = m.project_id
       try {
         const res = await render(m.project_id, false)
         renderWarnings.value = [...(res.errors ?? []), ...(res.warnings ?? [])]
-        if (res.changed && playing.value) await swapStems()
+        if (studio.project?.id !== m.project_id) return
+        if (res.changed) await swapStems()
         if (res.vocals_pending && !singingStopped.value) void sing(m.project_id)
       } catch { /* rendering unavailable — the live synth keeps playing */ }
-      finally { preparing.value = false }
+      finally { if (preparingId.value === m.project_id) preparingId.value = '' }
     }
   }
 
@@ -345,47 +370,39 @@ export const usePlaybackStore = defineStore('playback', () => {
   async function swapStems() {
     await studio.flushSave()      // an edit still on its way must not be lost
     await studio.reloadCurrent()
-    buffers = new Map()
-    stemsLoaded.value = 0
-    if (playing.value && studio.manifest) await startPlayback(studio.manifest)
+    const m = studio.manifest
+    if (!m) return
+    // the old sound goes on until the new one is complete
+    if (playing.value) await loadStems(m)
+    else buffers = new Map()
+    if (playing.value) await startPlayback(m)
   }
 
   /** The band already plays; the voice joins as soon as it is sung. */
   async function sing(id: string) {
     singingStopped.value = false
-    if (singing.value) { singAfter = true; return }
+    if (singing.value) { singNext = id; return }
     singing.value = true
-    singAfter = false
-    singProgress.value = 0
-    singStage.value = ''
-    const watcher = window.setInterval(async () => {
-      try {
-        const s = await api.get<SingerStatus>('/voice/singer/status?log_lines=0')
-        if (!s.rendering.active) return
-        singProgress.value = s.rendering.value
-        singStage.value = s.rendering.stage
-      } catch { /* busy */ }
-    }, 2000)
+    singNext = ''
     try {
       const res = await render(id, true)
       if (studio.project?.id !== id) return
       renderWarnings.value = [...(res.errors ?? []), ...(res.warnings ?? [])]
-      if (res.stopped && !singAfter) singingStopped.value = true
+      if (res.stopped && !singNext) singingStopped.value = true
       if (res.changed) await swapStems()
     } catch (e) {
       renderWarnings.value = [String(e)]
     } finally {
-      window.clearInterval(watcher)
       singing.value = false
       // something else was asked for meanwhile
-      if (singAfter && !singingStopped.value && studio.project?.id === id) void sing(id)
+      if (singNext && !singingStopped.value && studio.project?.id === singNext) void sing(singNext)
     }
   }
 
   /** Singing takes minutes. After stopping, playing does not start it again:
    *  that is up to the user (singNow). */
   async function stopSinging() {
-    singAfter = false
+    singNext = ''
     singingStopped.value = true
     try { await api.post('/voice/singer/stop') } catch (e) { renderWarnings.value = [String(e)] }
   }
@@ -400,8 +417,10 @@ export const usePlaybackStore = defineStore('playback', () => {
   async function startPlayback(m: PlaybackManifest) {
     if (!ctx) ctx = new AudioContext()
     await ctx.resume()
-    if (buffers.size === 0 && manifestStems(m).length > 0) await loadStems()
+    if (buffers.size === 0 && manifestStems(m).length > 0) await loadStems(m, PATIENCE)
+    if (studio.manifest?.project_id !== m.project_id) return     // another song by now
 
+    cancelAnimationFrame(raf)
     stopSources()
     // start EVERY buffered track; mute/solo act through the gain nodes, so
     // toggling them mid-song is instant and stays sample-synced
@@ -451,6 +470,6 @@ export const usePlaybackStore = defineStore('playback', () => {
     trackChains = new Map()
   })
 
-  return { playing, playhead, duration, stemsLoaded, preparing, singing, singProgress, singStage, played, singingStopped, stopSinging, singNow, renderWarnings,
-           metronome, play, pause, stop, seek, loadStems }
+  return { playing, playhead, duration, stemsLoaded, loading, preparing, singing, played, singingStopped, stopSinging, singNow, renderWarnings,
+           metronome, play, pause, stop, seek }
 })
