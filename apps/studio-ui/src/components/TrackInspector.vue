@@ -103,6 +103,14 @@ const tuneWord = computed(() => {
   return t('vocal.tune.' + (v === 0 ? 'off' : v <= 0.5 ? 'natural' : v < 0.9 ? 'clear' : 'hard'))
 })
 
+/** Twice, left and right: wide by itself, so the pan goes to the middle. */
+function setDouble(on: boolean) {
+  if (!track.value) return
+  track.value.double = on
+  if (on) track.value.pan = 0
+  save()
+}
+
 // --- singing pace: applies when melodies are (re)generated ---------------
 const resinging = ref(false)
 const resingMsg = ref('')
@@ -203,6 +211,11 @@ loadLibraries()
       <h3>{{ t(isVocal ? 'inspector.singing' : 'inspector.sound') }}</h3>
       <InstrumentList v-if="isInstrument" :key="track.id" :track="track" @picked="save" />
 
+      <label v-if="isInstrument && !['drums', 'fx'].includes(track.track_type)" class="field double">
+        <span><input type="checkbox" :checked="track.double" @change="setDouble(($event.target as HTMLInputElement).checked)" />
+          {{ t('inspector.double') }}</span>
+        <span class="dim small">{{ t('inspector.doubleHint') }}</span>
+      </label>
       <SampleList v-if="track.track_type === 'sample'" :key="track.id" class="pick-sample" for-song :track="track" @picked="save" />
 
       <template v-if="isBand">

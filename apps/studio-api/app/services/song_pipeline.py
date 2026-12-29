@@ -432,9 +432,10 @@ def _run(job: dict, project_id: str, prompt: str, language: str) -> None:
         # flag a problem — so a structurally fine song got no mix and no
         # ending, which is why generated songs stopped dead at the last bar.
         _set(job, stage="mixing", progress=0.65)
-        from . import live_band, mixing, transitions
-        job.setdefault("log", []).extend(transitions.apply_transitions(project))
-        job.setdefault("log", []).extend(mixing.finalize_song(project))
+        from . import fuller, live_band
+        done = fuller.make_fuller(project)
+        job["fuller"] = done
+        job.setdefault("log", []).append(fuller.in_words(done))
         if live_band.suits(project) and live_band.players(project) \
                 and live_band.band_track(project) is None:
             # plays when the user presses play; the parts sound until then
@@ -484,6 +485,7 @@ def _run(job: dict, project_id: str, prompt: str, language: str) -> None:
                         f"round {rnd + 1}: score {new_sc['score']:.2f} did not "
                         f"beat {sc['score']:.2f} — reverted")
                     break
+                fuller.follow_changes(project)
                 job.setdefault("log", []).extend(fixes)
                 job["log"].append(
                     f"round {rnd + 1}: score {sc['score']:.2f} → "

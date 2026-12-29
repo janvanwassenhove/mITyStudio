@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { currentLocale } from '../i18n'
+import type { SoundStep } from './fuller'
 import { useStudioStore } from './studio'
 
 export interface SongJob {
@@ -13,6 +14,7 @@ export interface SongJob {
   error_kind?: string
   llm_calls?: number
   llm_failed?: number
+  fuller?: SoundStep[]     // what was done to the sound
 }
 
 /** Making a full song takes a while and continues whatever screen is open,

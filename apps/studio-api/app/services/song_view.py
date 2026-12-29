@@ -84,6 +84,10 @@ def _track(track: Track, sections: dict[str, str],
     elif track.track_type not in ("sample", "band"):
         out["sound"] = _sound(track)
         out["instrument"] = track.instrument_config.model_dump()
+        if track.double:
+            out["double"] = True
+        if track.made_by == "bed":
+            out["made_by"] = "studio: warm layer, follows the chords by itself"
     out["effects"] = _effects(track.effects)
     out["clips"] = [_clip(c, sections) for c in track.clips]
     return out
@@ -110,6 +114,8 @@ def overview(project: SongProject) -> dict:
                     "text": line.text} for line in project.lyrics.lines],
         "mix": {"master_volume": mix.master_volume,
                 "normalize": mix.normalize, "limiter": mix.limiter,
+                "feel": mix.feel or "written", "glue": mix.glue,
+                "made_fuller": mix.fuller > 0,
                 "master_effects": _effects(mix.master_effects)},
     }
 

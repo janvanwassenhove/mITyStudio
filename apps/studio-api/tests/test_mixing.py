@@ -135,10 +135,11 @@ def test_pipeline_polishes_before_rendering():
     """The mix/ending pass must run in the pipeline, not be left to the
     critic (which only fires when metrics flag a problem)."""
     import inspect
-    from app.services import song_pipeline
+    from app.services import fuller, song_pipeline
     src = inspect.getsource(song_pipeline)
-    assert "mixing.finalize_song(project)" in src
-    assert src.index("mixing.finalize_song") < src.index('stage="rendering"')
+    assert src.index("fuller.make_fuller(project)") < src.index('stage="rendering"')
+    step = inspect.getsource(fuller.make_fuller)
+    assert "mixing.apply_default_mix" in step and "mixing.apply_ending" in step
 
 
 def test_every_effect_setting_is_one_the_renderer_reads():

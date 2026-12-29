@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 import uuid
 from abc import ABC, abstractmethod
@@ -17,8 +18,10 @@ from pathlib import Path
 from ...config import get_config
 from ...models.asset import Asset
 from ...models.song import SongProject, StemRef, Track
-from .. import asset_repo, midi_export
+from .. import asset_repo, midi_export, performance
+from ..audio_io import read_audio, to_stereo, write_wav
 from ..capabilities import fluidsynth_path
+from . import levels
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +29,8 @@ SAMPLE_RATE = 44100
 
 
 class InstrumentRenderer(ABC):
+    take = 0                    # 1 = the second take of a doubled part
+
     @abstractmethod
     def render_track(self, project: SongProject, track: Track,
                      midi_path: Path, out_path: Path) -> list[str]:
@@ -42,6 +47,15 @@ def track_fingerprint(project: SongProject, track: Track) -> str:
     h.update(ENGINE_VERSION.encode())
     h.update(f"{project.bpm}:{project.time_signature}".encode())
     h.update(track.model_dump_json(exclude={"volume", "pan", "mute", "solo"}).encode())
+    mix = project.mix_settings
+    if track.track_type in ("lead_vocal", "backing_vocal", "band"):
+        return h.hexdigest()[:16]       # neither touches a voice or a band
+    if mix.feel:
+        loops = any(c.clip_type == "sample" and c.loop
+                    for t in project.tracks for c in t.clips)
+        h.update(f"{performance.VERSION}:{mix.feel}:{loops}".encode())
+    if mix.leveled:
+        h.update(f"level{levels.VERSION}".encode())
     return h.hexdigest()[:16]
 
 
@@ -155,6 +169,37 @@ class RenderFailed(Exception):
     pass
 
 
+def _render_part(project: SongProject, track: Track,
+                 renderer: InstrumentRenderer, midi: Path, out_path: Path,
+                 tmp: Path) -> list[str]:
+    """One track as it is played: once, or twice (left and right), and as loud
+    as the others."""
+    mix = project.mix_settings
+
+    def one(take: int, to: Path) -> list[str]:
+        source = midi
+        if mix.feel:
+            source = tmp / f"{take}.mid"
+            midi_export.played_midi(project, track, source, take)
+        renderer.take = take
+        return renderer.render_track(project, track, source, to)
+
+    double = track.double and not track.instrument_config.is_drum_kit
+    warnings = one(0, out_path)
+    if not (double or mix.leveled):
+        return warnings
+    data, rate = read_audio(out_path)
+    data = to_stereo(data)
+    if double:
+        one(1, tmp / "second.wav")
+        second = to_stereo(read_audio(tmp / "second.wav")[0])
+        data = levels.left_and_right(data, second)
+    if mix.leveled:
+        data = levels.even_out(data, rate, track.track_type)
+    write_wav(out_path, data, rate)
+    return warnings
+
+
 def render_instrument_stems(project: SongProject) -> dict:
     """Render all eligible instrument tracks to WAV stems."""
     cfg = get_config()
@@ -192,8 +237,9 @@ def render_instrument_stems(project: SongProject) -> dict:
     def render(item) -> list[str] | Exception:
         track, renderer, midi_rel, out_path, _fp = item
         try:
-            return renderer.render_track(project, track, cfg.root / midi_rel,
-                                         out_path)
+            with tempfile.TemporaryDirectory() as td:
+                return _render_part(project, track, renderer,
+                                    cfg.root / midi_rel, out_path, Path(td))
         except (RenderUnavailable, RenderFailed) as e:
             return e
     with ThreadPoolExecutor(max_workers=4) as pool:

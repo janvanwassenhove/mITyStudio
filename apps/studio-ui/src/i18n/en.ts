@@ -122,6 +122,11 @@ export default {
     volumeOf: 'Volume of {name}', panOf: 'Left/right position of {name}', muteOf: 'Mute {name}',
     soloOf: 'Solo {name}', effects: '{n} effect | {n} effects', normalize: 'Even loudness',
     limiter: 'No clipping', left: '{n}% left', right: '{n}% right', middle: 'centre',
+    glue: 'Warm and together', glueTip: 'Light compression and warmth over the whole song',
+    feel: 'Playing', feelTip: 'How the notes are played. The notes themselves do not change.',
+    feels: {
+      written: 'Exactly as written', tight: 'Tight', natural: 'Natural', loose: 'Loose',
+    },
   },
   export: {
     exporting: 'exporting…',
@@ -333,6 +338,8 @@ export default {
     lostSound: 'no longer found; you hear a replacement', singing: 'Singing',
     lostVoice: 'No longer found: choose another voice', demoVoices: 'Demo voices',
     notInstalled: 'The singing voice is not installed yet. Do that under',
+    double: 'Play twice, left and right',
+    doubleHint: 'Makes a part wide and thick. Best for one or two parts.',
   },
   clipEditor: {
     empty: 'Double-click a clip in the timeline to edit it here.',
@@ -636,5 +643,23 @@ export default {
   },
   task: {
     left: 'about {n} min to go', soon: 'less than a minute to go',
+  },
+  fuller: {
+    offer: 'This song can sound fuller',
+    offerNote: 'Real instruments, played by people, better balanced. Your melody and lyrics stay, and you can undo it.',
+    make: 'Make it fuller', no: 'Not now',
+    busy: 'Choosing sounds, playing the parts and balancing them. This takes a moment.',
+    done: 'Your song sounds fuller now. This is what changed:', failed: 'That did not work.',
+    takeBack: 'Undo', whatWasDone: 'What was done for the sound',
+    did: {
+      sound: '{track} now plays on a recorded instrument: {sound}',
+      join: 'The sections flow into each other', double: 'Played twice, left and right: {tracks}',
+      bed: 'A soft warm layer under the choruses, on its own track: {track}',
+      feel: 'Played as a musician would: small differences in timing and touch, joined notes, pedal and swells',
+      feel_tight: 'Played tight, as this style asks, with joined notes and swells',
+      mix: 'Every instrument measured and balanced, all in the same room',
+      glue: 'Light compression and warmth over the whole song',
+      ending: 'A real ending instead of a sudden stop',
+    },
   },
 }

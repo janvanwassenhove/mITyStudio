@@ -13,6 +13,7 @@ import ChatPanel from '../components/ChatPanel.vue'
 import BaseDialog from '../components/BaseDialog.vue'
 import ExportDialog from '../components/ExportDialog.vue'
 import { useGenerationStore } from '../stores/generation'
+import FullerBar from '../components/FullerBar.vue'
 import GenerationBar from '../components/GenerationBar.vue'
 import StartScreen from '../components/StartScreen.vue'
 import TabBar from '../components/TabBar.vue'
@@ -164,6 +165,7 @@ const SHORTCUTS = computed(() => [
     <div class="body-row">
       <section class="center">
         <GenerationBar />
+        <FullerBar v-if="!generation.current" />
         <div v-if="studio.saveError" class="err-box save-err" role="alert">
           <span><strong>{{ t('studio.saveFailed') }}</strong> {{ studio.saveError }}</span>
           <button @click="studio.saveProject().catch(() => {})">{{ t('studio.saveRetry') }}</button>

@@ -118,12 +118,34 @@ def update_project(project_id: str, data: dict,
     kept = {t.id for t in project.tracks}
     project.stems = [s for s in before.stems if s.track_id in kept] \
         if before.stems else project.stems
+    from ..services import fuller
+    def layer(p):
+        return [t.clips for t in p.tracks if t.made_by == "bed"]
+    if layer(project) == layer(before):     # not edited by hand: keep it right
+        fuller.follow_changes(project)
     saved = project_repo.save_project(project)
     # learn from what the USER keeps/edits (only this route — never the
     # pipeline's internal saves, which would relearn our own defaults)
     from ..services import preferences
     preferences.observe(saved)
     return saved
+
+
+@router.post("/{project_id}/fuller")
+def make_fuller(project_id: str) -> dict:
+    """Make the song sound fuller and played by people, in one step. Returns
+    what was done, for the studio to tell."""
+    from ..services import fuller, song_pipeline
+    try:
+        project = project_repo.load_project(project_id)
+    except ProjectNotFound:
+        raise HTTPException(404, "project not found")
+    if song_pipeline.running_job(project_id):
+        raise HTTPException(409, "this song is being made")
+    done = fuller.make_fuller(project)
+    project_repo.save_project(project)
+    project_repo.mark_external_change(project_id)
+    return {"done": done}
 
 
 class QuickAddTrackRequest(BaseModel):

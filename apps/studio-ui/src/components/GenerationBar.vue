@@ -6,6 +6,7 @@ import { Loader, Play, X } from 'lucide-vue-next'
 import { useAiStore } from '../stores/ai'
 import { useGenerationStore } from '../stores/generation'
 import { usePlaybackStore } from '../stores/playback'
+import SoundSteps from './SoundSteps.vue'
 
 const { t, te } = useI18n()
 const generation = useGenerationStore()
@@ -41,6 +42,8 @@ function listen() {
         <strong>{{ t('genSong.done') }}</strong>
         <span v-if="job.llm_failed" class="partial">
           {{ t('genSong.partial', { n: job.llm_failed, total: job.llm_calls }) }} {{ reason }}</span>
+        <details v-if="job.fuller?.length" class="note"><summary>{{ t('fuller.whatWasDone') }}</summary>
+          <SoundSteps :steps="job.fuller" /></details>
       </span>
       <button class="primary" @click="listen"><Play class="icon" :size="14" aria-hidden="true" /> {{ t('genSong.listen') }}</button>
       <button class="icon-btn" :aria-label="t('common.close')" @click="generation.dismiss()"><X :size="16" aria-hidden="true" /></button>

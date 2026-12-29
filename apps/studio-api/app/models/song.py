@@ -141,6 +141,11 @@ class Track(BaseModel):
     # which performance (raised by "play it again")
     band_words: str = Field(default="", max_length=160)
     band_take: int = 0
+    # played twice, left and right (services/fuller.py). Left out when unset,
+    # like `made_by`, so songs from before keep their rendered stems
+    double: bool = Field(default=False, exclude_if=lambda v: not v)
+    # "bed": the studio added this layer and may write it again
+    made_by: Literal["", "bed"] = Field(default="", exclude_if=lambda v: not v)
 
 
 class SectionChord(BaseModel):
@@ -192,6 +197,13 @@ class MixSettings(BaseModel):
     normalize: bool = True
     limiter: bool = True
     master_effects: EffectChain = Field(default_factory=EffectChain)
+    # how the notes are played (services/performance.py); "" = as written
+    feel: Literal["", "tight", "natural", "loose"] = ""
+    # every instrument brought to the same loudness first, so that the faders
+    # mean the same for each of them
+    leveled: bool = False
+    glue: bool = False         # light compression and warmth on the whole song
+    fuller: int = 0            # which version of services/fuller.py it had
 
 
 class StemRef(BaseModel):

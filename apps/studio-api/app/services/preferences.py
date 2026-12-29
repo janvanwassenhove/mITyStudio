@@ -53,6 +53,12 @@ def _load() -> dict:
     _cache.setdefault("assets", {})
     _cache.setdefault("genres", {})
     _cache.setdefault("saves", 0)
+    if not _cache.get("leveled"):
+        # learned when every sound still had its own loudness (and a voice
+        # was turned up to be heard over it): that says nothing now that the
+        # instruments start equally loud
+        _cache["role_volume"] = {}
+        _cache["leveled"] = True
     return _cache
 
 
@@ -88,14 +94,20 @@ def observe(project: SongProject) -> None:
             rv = data["role_volume"]
             assets = data["assets"].setdefault(genre, {})
             from .mixing import duck
+            # before instruments were brought to one level a fader meant
+            # something else: those songs say nothing about this one
+            taste = project.mix_settings.leveled
             for t in content:
+                if t.made_by:
+                    continue
                 # mix taste: EMA of the level the user keeps for this role,
                 # apart from the step back that every song with a voice has
                 level = t.volume / duck(project, t.track_type)
                 prev = rv.get(t.track_type)
-                rv[t.track_type] = (round(level, 4) if prev is None
-                                    else round((1 - _EMA) * prev
-                                               + _EMA * level, 4))
+                if taste:
+                    rv[t.track_type] = (round(level, 4) if prev is None
+                                        else round((1 - _EMA) * prev
+                                                   + _EMA * level, 4))
                 # asset taste, per genre
                 cfg = t.instrument_config
                 for key in (f"sf:{cfg.soundfont_asset_id}"

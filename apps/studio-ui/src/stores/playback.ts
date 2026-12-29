@@ -93,6 +93,8 @@ export const usePlaybackStore = defineStore('playback', () => {
   // playback instead of only on the next play.
   let trackChains = new Map<string, { gain: GainNode; pan: StereoPannerNode }>()
   let masterGain: GainNode | null = null
+  let glueIn: AudioNode | null = null
+  let limiterIn: AudioNode | null = null
 
   function ensureMaster(): GainNode {
     if (!masterGain) {
@@ -104,10 +106,39 @@ export const usePlaybackStore = defineStore('playback', () => {
       limiter.ratio.value = 20
       limiter.attack.value = 0.002
       limiter.release.value = 0.12
-      masterGain.connect(limiter).connect(ctx!.destination)
+      limiter.connect(ctx!.destination)
+      limiterIn = limiter
+      glueIn = makeGlue(limiter)
+      applyGlue()
     }
     return masterGain
   }
+
+  /** The whole band held together, as in the export (render/effects.py). */
+  function makeGlue(to: AudioNode): AudioNode {
+    const press = ctx!.createDynamicsCompressor()
+    press.threshold.value = -20
+    press.knee.value = 0
+    press.ratio.value = 1.8
+    press.attack.value = 0.03
+    press.release.value = 0.2
+    // the browser turns up what it pressed down, the export does not
+    const level = ctx!.createGain()
+    level.gain.value = 10 ** (-0.6 * 20 * (1 - 1 / 1.8) / 20)
+    const warmth = ctx!.createWaveShaper()
+    const drive = 1.35
+    warmth.curve = Float32Array.from({ length: 2049 },
+      (_, i) => Math.tanh((i / 1024 - 1) * drive) / Math.tanh(drive))
+    press.connect(level).connect(warmth).connect(to)
+    return press
+  }
+
+  function applyGlue() {
+    if (!masterGain || !glueIn || !limiterIn) return
+    masterGain.disconnect()
+    masterGain.connect(studio.project?.mix_settings.glue ? glueIn : limiterIn)
+  }
+  watch(() => studio.project?.mix_settings.glue, applyGlue)
 
   function ensureChain(trackId: string) {
     let c = trackChains.get(trackId)
@@ -283,6 +314,8 @@ export const usePlaybackStore = defineStore('playback', () => {
     onTheWay = waiting
     handedOver = true
     stemsLoaded.value = mine.size
+    // an effect that was changed while this was loading
+    void all.then(() => { if (buffers === mine) void refreshEffects() })
   }
 
   function stopSources() {
@@ -360,6 +393,19 @@ export const usePlaybackStore = defineStore('playback', () => {
       } catch { /* rendering unavailable — the live synth keeps playing */ }
       finally { if (preparingId.value === m.project_id) preparingId.value = '' }
     }
+  }
+
+  /** The sound changed: make it now, and go over to it when it is ready. */
+  async function refresh() {
+    const m = studio.manifest
+    if (!m || preparingId.value) return
+    preparingId.value = m.project_id
+    try {
+      const res = await render(m.project_id, false)
+      if (studio.project?.id !== m.project_id) return
+      renderWarnings.value = [...(res.errors ?? []), ...(res.warnings ?? [])]
+      if (res.changed) await swapStems()
+    } finally { if (preparingId.value === m.project_id) preparingId.value = '' }
   }
 
   type Rendered = { changed: boolean; vocals_pending: boolean; stopped?: boolean; errors: string[]; warnings: string[] }
@@ -471,5 +517,5 @@ export const usePlaybackStore = defineStore('playback', () => {
   })
 
   return { playing, playhead, duration, stemsLoaded, loading, preparing, singing, played, singingStopped, stopSinging, singNow, renderWarnings,
-           metronome, play, pause, stop, seek }
+           metronome, play, refresh, pause, stop, seek }
 })

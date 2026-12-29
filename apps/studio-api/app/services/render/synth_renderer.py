@@ -15,6 +15,7 @@ import numpy as np
 from ...models.song import SongProject, Track
 from .. import timing
 from ..audio_io import write_wav
+from ..performance import perform, with_pedal
 from . import synth_engine
 from .soundfont_renderer import SAMPLE_RATE, InstrumentRenderer
 
@@ -37,23 +38,19 @@ class SynthRenderer(InstrumentRenderer):
         total = max(int(project.duration_seconds() * SAMPLE_RATE), SAMPLE_RATE)
         out = np.zeros((total, 2), dtype=np.float32)
         notes = 0
-        for clip in track.clips:
-            if clip.clip_type != "midi":
+        for note in with_pedal(perform(project, track, self.take)):
+            dur = timing.beats_to_seconds(project, note.dur)
+            start = int(timing.beats_to_seconds(project, note.start)
+                        * SAMPLE_RATE)
+            if start >= total:
                 continue
-            for note in clip.note_events:
-                start_beat = clip.start_beat + note.start_beat
-                dur = timing.beats_to_seconds(project, note.duration_beats)
-                start = int(timing.beats_to_seconds(project, start_beat)
-                            * SAMPLE_RATE)
-                if start >= total:
-                    continue
-                mono = synth_engine.render_note(patch, note.midi_note, dur,
-                                                note.velocity, SAMPLE_RATE)
-                end = min(start + len(mono), total)
-                seg = mono[:end - start]
-                out[start:end, 0] += seg
-                out[start:end, 1] += seg
-                notes += 1
+            mono = synth_engine.render_note(patch, note.midi, dur,
+                                            note.velocity, SAMPLE_RATE)
+            end = min(start + len(mono), total)
+            seg = mono[:end - start]
+            out[start:end, 0] += seg
+            out[start:end, 1] += seg
+            notes += 1
 
         peak = float(np.max(np.abs(out))) if out.size else 0.0
         if peak > 1.0:

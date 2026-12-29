@@ -167,7 +167,8 @@ def test_chat_can_ask_for_it(client, workspace):
 
 def test_pipeline_glues_before_rendering():
     import inspect
-    from app.services import song_pipeline
+    from app.services import fuller, song_pipeline
+    assert "transitions.apply_transitions(project)" in inspect.getsource(
+        fuller.make_fuller)
     src = inspect.getsource(song_pipeline)
-    assert "transitions.apply_transitions(project)" in src
-    assert src.index("apply_transitions") < src.index('stage="rendering"')
+    assert src.index("fuller.make_fuller(project)") < src.index('stage="rendering"')

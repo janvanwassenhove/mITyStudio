@@ -129,7 +129,12 @@ export default {
     volumeOf: 'Lautstärke von {name}', panOf: 'Links/Rechts von {name}',
     muteOf: '{name} stummschalten', soloOf: '{name} solo', effects: '{n} Effekt | {n} Effekte',
     normalize: 'Gleiche Lautheit', limiter: 'Kein Übersteuern', left: '{n} % links',
-    right: '{n} % rechts', middle: 'Mitte',
+    right: '{n} % rechts', middle: 'Mitte', glue: 'Warm und verbunden',
+    glueTip: 'Leichte Kompression und Wärme über dem ganzen Song', feel: 'Spielweise',
+    feelTip: 'Wie die Noten gespielt werden. Die Noten selbst ändern sich nicht.',
+    feels: {
+      written: 'Genau wie notiert', tight: 'Straff', natural: 'Natürlich', loose: 'Locker',
+    },
   },
   export: {
     exporting: 'exportiere…',
@@ -350,6 +355,8 @@ export default {
     sound: 'Klang', lostSound: 'nicht mehr gefunden; du hörst einen Ersatz', singing: 'Gesang',
     lostVoice: 'Nicht mehr gefunden: Wähle eine andere Stimme', demoVoices: 'Demostimmen',
     notInstalled: 'Die Singstimme ist noch nicht installiert. Das machst du unter',
+    double: 'Zweimal einspielen, links und rechts',
+    doubleHint: 'Macht eine Stimme breit und voll. Am besten für ein oder zwei Stimmen.',
   },
   clipEditor: {
     empty: 'Doppelklicke einen Clip in der Timeline, um ihn hier zu bearbeiten.',
@@ -667,5 +674,25 @@ export default {
   },
   task: {
     left: 'noch etwa {n} Min.', soon: 'weniger als eine Minute',
+  },
+  fuller: {
+    offer: 'Dieser Song kann voller klingen',
+    offerNote: 'Echte Instrumente, wie von Menschen gespielt, besser ausbalanciert. Deine Melodie und dein Text bleiben, und du kannst es rückgängig machen.',
+    make: 'Voller machen', no: 'Nicht jetzt',
+    busy: 'Klänge wählen, Stimmen einspielen und ausbalancieren. Einen Moment.',
+    done: 'Dein Song klingt jetzt voller. Das hat sich geändert:',
+    failed: 'Das hat nicht geklappt.', takeBack: 'Rückgängig',
+    whatWasDone: 'Was für den Klang getan wurde',
+    did: {
+      sound: '{track} spielt jetzt auf einem aufgenommenen Instrument: {sound}',
+      join: 'Die Teile gehen ineinander über',
+      double: 'Zweimal eingespielt, links und rechts: {tracks}',
+      bed: 'Eine sanfte warme Schicht unter den Refrains, auf eigener Spur: {track}',
+      feel: 'Gespielt wie von Musikern: kleine Unterschiede in Timing und Anschlag, verbundene Noten, Pedal und Anschwellen',
+      feel_tight: 'Straff gespielt, wie es der Stil verlangt, mit verbundenen Noten und Anschwellen',
+      mix: 'Jedes Instrument gemessen und ausbalanciert, alle im selben Raum',
+      glue: 'Leichte Kompression und Wärme über dem ganzen Song',
+      ending: 'Ein richtiges Ende statt eines abrupten Stopps',
+    },
   },
 }

@@ -33,6 +33,9 @@ def apply_and_save(project: SongProject, operations: list[ChatOperation],
         for line in fill_new_sections(project, new_ids):
             results.append(OperationResult(op_type="auto_arrange",
                                            summary=line, applied=True))
+        # the warm layer the studio added plays the chords as they are now
+        from .fuller import follow_changes
+        follow_changes(project)
         # objective arrangement digest — surfaces truncated/incomplete songs
         # instead of letting them pass silently
         from . import arrangement_metrics

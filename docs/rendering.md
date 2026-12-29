@@ -78,6 +78,14 @@ Chains apply in order at mixdown; stems on disk stay dry. The **master bus**
 has its own chain (`mix_settings.master_effects`, chat target
 `track: "master"`), applied after track summing, before normalization.
 
+## Playing, doubling and levels
+
+Before a part is rendered `services/performance.py` turns the written notes
+into a performance, if `mix_settings.feel` is set. A track with `double` is
+rendered twice with small differences and placed left and right. With
+`mix_settings.leveled` each instrument stem is brought to the same loudness.
+See section 11 of [song-quality.md](song-quality.md).
+
 ## Waveforms
 
 After each render, per-stem peak arrays (200 buckets) are cached at

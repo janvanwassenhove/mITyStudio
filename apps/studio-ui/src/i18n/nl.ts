@@ -130,6 +130,11 @@ export default {
     volumeOf: 'Volume van {name}', panOf: 'Links/rechts van {name}', muteOf: '{name} dempen',
     soloOf: '{name} solo', effects: '{n} effect | {n} effecten', normalize: 'Gelijk volume',
     limiter: 'Geen overstuur', left: '{n}% links', right: '{n}% rechts', middle: 'midden',
+    glue: 'Warm en samen', glueTip: 'Lichte compressie en warmte over het hele nummer',
+    feel: 'Speelwijze', feelTip: 'Hoe de noten gespeeld worden. De noten zelf veranderen niet.',
+    feels: {
+      written: 'Precies zoals genoteerd', tight: 'Strak', natural: 'Natuurlijk', loose: 'Losjes',
+    },
   },
   export: {
     exporting: 'exporteren…',
@@ -347,6 +352,8 @@ export default {
     sound: 'Klank', lostSound: 'niet meer gevonden; je hoort een vervanger', singing: 'Zang',
     lostVoice: 'Niet meer gevonden: kies een andere stem', demoVoices: 'Demostemmen',
     notInstalled: 'De zangstem is nog niet geïnstalleerd. Dat doe je bij',
+    double: 'Twee keer inspelen, links en rechts',
+    doubleHint: 'Maakt een partij breed en vol. Het best voor één of twee partijen.',
   },
   clipEditor: {
     empty: 'Dubbelklik op een clip in de tijdlijn om die hier te bewerken.',
@@ -661,5 +668,24 @@ export default {
   },
   task: {
     left: 'nog ongeveer {n} min', soon: 'nog minder dan een minuut',
+  },
+  fuller: {
+    offer: 'Dit nummer kan voller klinken',
+    offerNote: 'Echte instrumenten, gespeeld als door mensen, beter in balans. Je melodie en tekst blijven, en je kunt het terugdraaien.',
+    make: 'Maak voller', no: 'Niet nu',
+    busy: 'Klanken kiezen, partijen inspelen en in balans brengen. Dit duurt even.',
+    done: 'Je nummer klinkt nu voller. Dit is er veranderd:', failed: 'Dat is niet gelukt.',
+    takeBack: 'Zet terug', whatWasDone: 'Wat er voor de klank is gedaan',
+    did: {
+      sound: '{track} speelt nu op een opgenomen instrument: {sound}',
+      join: 'De delen lopen in elkaar over',
+      double: 'Twee keer ingespeeld, links en rechts: {tracks}',
+      bed: 'Een zachte warme laag onder de refreinen, op een eigen spoor: {track}',
+      feel: 'Gespeeld als een muzikant: kleine verschillen in timing en aanslag, noten die aansluiten, pedaal en aanzwellen',
+      feel_tight: 'Strak gespeeld, zoals bij deze stijl hoort, met noten die aansluiten en aanzwellen',
+      mix: 'Elk instrument gemeten en in balans gebracht, allemaal in dezelfde ruimte',
+      glue: 'Lichte compressie en warmte over het hele nummer',
+      ending: 'Een echt einde in plaats van een abrupte stop',
+    },
   },
 }

@@ -70,6 +70,8 @@ export interface Track {
   demo_voice?: '' | 'female' | 'male'
   band_words?: string
   band_take?: number
+  double?: boolean
+  made_by?: '' | 'bed'
 }
 
 export interface Section {
@@ -94,7 +96,10 @@ export interface SongProject {
   sections: Section[]
   tracks: Track[]
   lyrics: { id: string; language: string; lines: LyricsLine[] }
-  mix_settings: { master_volume: number; normalize: boolean; limiter: boolean; master_effects: { effects: Effect[] } }
+  mix_settings: {
+    master_volume: number; normalize: boolean; limiter: boolean; master_effects: { effects: Effect[] }
+    feel?: '' | 'tight' | 'natural' | 'loose'; leveled?: boolean; glue?: boolean; fuller?: number
+  }
   render_status: string
   stems: StemRef[]
   midi_files: Record<string, string>

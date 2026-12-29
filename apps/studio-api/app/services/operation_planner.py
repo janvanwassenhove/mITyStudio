@@ -68,8 +68,9 @@ def composing_rules() -> str:
     return f"""→ to create a FULL SONG: create_song, then add_section per section, then
   generate_* with section "all" (or per section) for each instrument, then
   rewrite_lyrics + generate_melody with track_type lead_vocal. Finish with
-  polish where it serves the song: set_clip_fades on the intro/outro,
-  update_track levels, at most a few well-chosen effects.
+  make_fuller: it chooses recorded sounds, makes it sound played, measures the
+  levels and gives the song an ending. After that only change what the user
+  asks for: at most a few well-chosen effects.
 
 TEMPO — typical bpm per genre. If the user NAMES a tempo ("170 bpm", "make it
 slower"), that always wins — obey it exactly, even outside the range below.

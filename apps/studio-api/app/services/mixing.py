@@ -51,16 +51,25 @@ _ROLE = {
     "sample":       {"vol": 0.82, "pan": True},
     "band":         {"vol": 1.0,  "pan": False},
 }
+# The layer the studio adds under the choruses: felt more than heard.
+_BED = 0.34
 # Under a lead voice the instruments step back, or the words drown.
 _DUCK = 0.78
+_FULL_BAND = 4         # more parts than this share the same room
 
 
 def duck(project: SongProject, track_type: str) -> float:
     """How far this kind of track steps back in this song (1 = not)."""
-    if track_type in ("lead_vocal", "backing_vocal", "band") \
-            or not any(t.track_type == "lead_vocal" for t in project.tracks):
+    if track_type in ("lead_vocal", "backing_vocal", "band"):
         return 1.0
-    return _DUCK
+    sung = any(t.track_type == "lead_vocal" for t in project.tracks)
+    crowd = 1.0
+    if project.mix_settings.leveled:
+        parts = sum(1 for t in project.tracks if t.clips and not t.made_by
+                    and t.track_type not in ("lead_vocal", "backing_vocal",
+                                             "band", "fx"))
+        crowd = min(1.0, (_FULL_BAND / max(parts, 1)) ** 0.5)
+    return (_DUCK if sung else 1.0) * crowd
 
 
 # gentle spread positions handed out to pannable tracks in turn
@@ -112,14 +121,17 @@ def apply_default_mix(project: SongProject) -> list[str]:
     log_lines: list[str] = []
     pan_i = 0
     sung = any(t.track_type == "lead_vocal" for t in project.tracks)
+    # these levels assume instruments that are equally loud by themselves
+    project.mix_settings.leveled = True
     for t in project.tracks:
         role = _ROLE.get(t.track_type)
         if role is None:
             continue
         from . import preferences
-        t.volume = round(preferences.role_volume(t.track_type, role["vol"])
-                         * duck(project, t.track_type), 4)
-        if role["pan"]:
+        level = _BED if t.made_by == "bed" else preferences.role_volume(
+            t.track_type, role["vol"])
+        t.volume = round(level * duck(project, t.track_type), 4)
+        if role["pan"] and not t.double and not t.made_by:
             t.pan = _PAN_SLOTS[pan_i % len(_PAN_SLOTS)]
             pan_i += 1
         else:

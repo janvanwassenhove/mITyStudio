@@ -86,6 +86,7 @@ def prefs(workspace):
 
 def test_learns_role_volume_from_saved_projects(prefs):
     song = _full_song()
+    song.mix_settings.leveled = True
     for t in song.tracks:                       # the user pushes everything up
         t.volume = 1.4 if t.track_type == "bass" else 1.0
     for _ in range(6):                          # save it a few times
@@ -95,6 +96,16 @@ def test_learns_role_volume_from_saved_projects(prefs):
     assert 0.9 < learned < 1.4
     # an unseen role falls back cleanly
     assert prefs.role_volume("strings", 0.66) == 0.66
+
+
+def test_levels_of_songs_from_before_teach_nothing(prefs):
+    """A voice at 150% was needed over loud drums, not wanted."""
+    song = _full_song()
+    for t in song.tracks:
+        t.volume = 1.5
+    prefs.observe(song)
+    assert prefs.role_volume("lead_vocal", 1.0) == 1.0
+    assert prefs.role_volume("bass", 0.9) == 0.9
 
 
 def test_learns_asset_taste_per_genre(prefs):
@@ -132,6 +143,7 @@ def test_recurring_issues_read_from_the_ledger(prefs, workspace):
 def test_mixing_uses_learned_volume(prefs):
     from app.services import mixing
     song = _full_song()
+    song.mix_settings.leveled = True
     for t in song.tracks:
         if t.track_type == "keys":
             t.volume = 1.1

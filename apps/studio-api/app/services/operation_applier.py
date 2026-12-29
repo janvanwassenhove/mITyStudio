@@ -137,9 +137,17 @@ def op_update_track(project: SongProject, p: dict) -> str:
     if "solo" in p:
         t.solo = bool(p["solo"])
         changes.append("soloed" if t.solo else "unsoloed")
+    if "double" in p:
+        if t.track_type not in INSTRUMENT_TRACK_TYPES - {"drums", "fx"}:
+            raise OperationError("only an instrument part can be doubled")
+        t.double = bool(p["double"])
+        if t.double:
+            t.pan = 0.0             # it is left and right by itself
+        changes.append("played twice, left and right" if t.double
+                       else "played once")
     if not changes:
-        raise OperationError(
-            "update_track requires at least one of: name, volume, pan, mute, solo")
+        raise OperationError("update_track requires at least one of: name, "
+                             "volume, pan, mute, solo, double")
     return f"track {t.name!r}: " + ", ".join(changes)
 
 
@@ -252,9 +260,20 @@ def op_update_mix(project: SongProject, p: dict) -> str:
         if flag in p:
             setattr(project.mix_settings, flag, bool(p[flag]))
             changes.append(f"{flag} {'on' if p[flag] else 'off'}")
+    if "feel" in p:
+        from .performance import FEELS
+        feel = str(p["feel"] or "")
+        feel = "" if feel in ("written", "none", "off") else feel
+        if feel and feel not in FEELS:
+            raise OperationError("feel is one of: written, " + ", ".join(FEELS))
+        project.mix_settings.feel = feel  # type: ignore[assignment]
+        changes.append(f"played {feel or 'exactly as written'}")
+    if "glue" in p:
+        project.mix_settings.glue = bool(p["glue"])
+        changes.append(f"glue {'on' if p['glue'] else 'off'}")
     if not changes:
-        raise OperationError(
-            "update_mix requires master_volume, normalize or limiter")
+        raise OperationError("update_mix requires master_volume, normalize, "
+                             "limiter, feel or glue")
     return "mix: " + ", ".join(changes)
 
 
@@ -265,6 +284,14 @@ def op_auto_mix(project: SongProject, p: dict) -> str:
     if not lines:
         raise OperationError("no tracks to mix yet")
     return f"mixed {len(lines)} tracks: " + "; ".join(lines[:4])         + ("…" if len(lines) > 4 else "")
+
+
+def op_make_fuller(project: SongProject, p: dict) -> str:
+    """Everything that makes a song sound fuller and played, in one step."""
+    from . import fuller
+    if not any(c.note_events for t in project.tracks for c in t.clips):
+        raise OperationError("there are no written parts yet")
+    return fuller.in_words(fuller.make_fuller(project))
 
 
 def op_glue_sections(project: SongProject, p: dict) -> str:
@@ -1017,6 +1044,7 @@ _HANDLERS: dict[str, Callable[[SongProject, dict], str]] = {
     "update_effect": op_update_effect,
     "update_mix": op_update_mix,
     "auto_mix": op_auto_mix,
+    "make_fuller": op_make_fuller,
     "glue_sections": op_glue_sections,
     "finalize_ending": op_finalize_ending,
     "create_vocal_track": op_create_vocal_track,

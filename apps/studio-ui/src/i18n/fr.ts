@@ -132,7 +132,12 @@ export default {
     volumeOf: 'Volume de {name}', panOf: 'Position gauche/droite de {name}',
     muteOf: 'Couper {name}', soloOf: 'Solo {name}', effects: '{n} effet | {n} effets',
     normalize: 'Volume égal', limiter: 'Sans saturation', left: '{n} % à gauche',
-    right: '{n} % à droite', middle: 'centre',
+    right: '{n} % à droite', middle: 'centre', glue: 'Chaud et uni',
+    glueTip: 'Légère compression et chaleur sur tout le morceau', feel: 'Jeu',
+    feelTip: 'La façon de jouer les notes. Les notes elles-mêmes ne changent pas.',
+    feels: {
+      written: 'Exactement comme écrit', tight: 'Serré', natural: 'Naturel', loose: 'Souple',
+    },
   },
   export: {
     exporting: 'export…',
@@ -354,6 +359,8 @@ export default {
     lostSound: 'introuvable ; vous entendez un remplaçant', singing: 'Chant',
     lostVoice: 'Introuvable : choisissez une autre voix', demoVoices: 'Voix de démonstration',
     notInstalled: 'La voix chantée n’est pas encore installée. Faites-le sous',
+    double: 'Jouer deux fois, à gauche et à droite',
+    doubleHint: 'Rend une partie large et épaisse. Idéal pour une ou deux parties.',
   },
   clipEditor: {
     empty: 'Double-cliquez sur un clip dans la timeline pour l’éditer ici.',
@@ -674,5 +681,25 @@ export default {
   },
   task: {
     left: 'encore {n} min environ', soon: 'moins d’une minute',
+  },
+  fuller: {
+    offer: 'Ce morceau peut sonner plus riche',
+    offerNote: 'De vrais instruments, joués comme par des musiciens, mieux équilibrés. Ta mélodie et tes paroles restent, et tu peux annuler.',
+    make: 'Rendre plus riche', no: 'Pas maintenant',
+    busy: 'Choix des sons, jeu des parties et équilibrage. Un instant.',
+    done: 'Ton morceau sonne plus riche. Voici ce qui a changé :',
+    failed: 'Cela n\'a pas fonctionné.', takeBack: 'Annuler',
+    whatWasDone: 'Ce qui a été fait pour le son',
+    did: {
+      sound: '{track} joue maintenant sur un instrument enregistré : {sound}',
+      join: 'Les sections s\'enchaînent',
+      double: 'Joué deux fois, à gauche et à droite : {tracks}',
+      bed: 'Une couche douce et chaude sous les refrains, sur sa propre piste : {track}',
+      feel: 'Joué comme un musicien : petites variations de rythme et de toucher, notes liées, pédale et crescendos',
+      feel_tight: 'Joué serré, comme le veut ce style, avec notes liées et crescendos',
+      mix: 'Chaque instrument mesuré et équilibré, tous dans la même pièce',
+      glue: 'Légère compression et chaleur sur tout le morceau',
+      ending: 'Une vraie fin au lieu d\'un arrêt brusque',
+    },
   },
 }

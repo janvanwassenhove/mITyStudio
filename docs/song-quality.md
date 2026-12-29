@@ -277,3 +277,31 @@ Built since:
 - ✅ Critic stem peaks: the pipeline renders instrument stems before the
   metrics stage, so the critic sees real per-stem peaks/clipping — and the
   song is playable the moment the job finishes.
+
+---
+
+## 11. Fuller, and played instead of typed in — STATUS: implemented
+
+`services/fuller.py` does everything that makes a song sound full in one step.
+New songs and imported scores get it by themselves, the studio offers it for
+older songs, and an AI uses the operation `make_fuller`. It returns what it
+did; the studio shows that in plain words with a button to undo it.
+
+| Step | What | Where |
+|---|---|---|
+| Recorded sounds | Computer sounds and very small SoundFonts are replaced by the best one in the library. Not for electronic styles, not for synth tracks. | `fuller.py`, `sf2_parser.find_best_soundfont` |
+| Played | Slow drift in timing and touch (1/f) shared by the band plus a little per player, joined notes, pedal that follows the harmony, swells, late vibrato. `mix_settings.feel`: "" (as written), tight, natural, loose. | `performance.py` |
+| Doubled | One or two parts are recorded twice, left and right. `track.double`. | `render/levels.py` |
+| Warm layer | A quiet strings track under the choruses, made from the chords that are played there. It follows when the chords change, until someone edits it. `track.made_by = "bed"`. | `fuller.py` |
+| Levels | Every instrument is measured and brought to one loudness, so a fader means the same for each. `mix_settings.leveled`. | `render/levels.py`, `mixing.py` |
+| Glue | Light compression and saturation on the master, in the export and live. `mix_settings.glue`. | `render/effects.py`, `stores/playback.ts` |
+
+Rules worth keeping:
+
+- The notes in the song stay as written; playing happens while rendering. An
+  exported MIDI file has the written notes.
+- A song that never had this step sounds exactly as before: the new settings
+  are off by default and then leave the fingerprints of its stems alone.
+- `feel` and `leveled` are not part of the fingerprint of a voice or a band,
+  or it would be sung again for nothing.
+- Sheet music gets no extra notes: no warm layer, no transitions.

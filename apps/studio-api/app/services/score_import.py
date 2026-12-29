@@ -192,10 +192,12 @@ def project_from_import(result: ScoreImportResult, title: str,
                         style: str = "") -> SongProject:
     """Create a SongProject from an import result."""
     if result.song is not None:
-        from . import live_band, mixing
+        from . import fuller, live_band
         song = result.song.model_copy(deep=True)
         song.style = style or song.style
-        mixing.finalize_song(song)
+        if result.source_asset_id not in song.source_assets:
+            song.source_assets.append(result.source_asset_id)
+        fuller.make_fuller(song)
         if any(t.track_type == "drums" for t in song.tracks) \
                 and live_band.suits(song) and live_band.band_track(song) is None:
             live_band.add(song)

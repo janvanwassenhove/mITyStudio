@@ -11,6 +11,7 @@ from pathlib import Path
 
 import mido
 
+from .performance import Performance, perform
 from ..config import get_config
 from ..models.song import (INSTRUMENT_TRACK_TYPES, SongProject, Track,
                            VOCAL_TRACK_TYPES)
@@ -28,8 +29,24 @@ def _safe_name(name: str) -> str:
     return re.sub(r"[^\w\-]+", "_", name).strip("_") or "track"
 
 
-def _track_to_midi(project: SongProject, track: Track,
-                   channel: int = 0) -> mido.MidiTrack:
+def played_midi(project: SongProject, track: Track, path, take: int = 0
+                ) -> None:
+    """For rendering: the part as it is played. The MIDI files that a user can
+    export keep the notes as written."""
+    mid = mido.MidiFile(ticks_per_beat=TICKS_PER_BEAT)
+    mid.tracks.append(_tempo_track(project))
+    mid.tracks.append(_track_to_midi(project, track, played=perform(
+        project, track, take), detune=_TAKE_CENTS if take else 0))
+    mid.save(str(path))
+
+
+# a second guitar is never exactly in tune with the first
+_TAKE_CENTS = 5
+
+
+def _track_to_midi(project: SongProject, track: Track, channel: int = 0,
+                   played: Performance | None = None,
+                   detune: int = 0) -> mido.MidiTrack:
     mtrack = mido.MidiTrack()
     mtrack.append(mido.MetaMessage("track_name", name=track.name, time=0))
     if track.instrument_config.is_drum_kit:
@@ -47,8 +64,25 @@ def _track_to_midi(project: SongProject, track: Track,
         channel=channel, time=0))
 
     events: list[tuple[int, int, mido.Message]] = []  # (tick, order, msg)
+    if played is not None:
+        if detune:              # the wheel reaches 200 cents either way
+            events.append((0, 0, mido.Message(
+                "pitchwheel", pitch=round(8191 * detune / 200),
+                channel=channel, time=0)))
+        for beat, control, value in played.controls:
+            events.append((max(0, round(beat * TICKS_PER_BEAT)), 2,
+                           mido.Message("control_change", control=control,
+                                        value=max(0, min(127, value)),
+                                        channel=channel, time=0)))
+        for n in played.notes:
+            on = round(n.start * TICKS_PER_BEAT)
+            off = max(round((n.start + n.dur) * TICKS_PER_BEAT), on + 1)
+            for tick, order, kind, vel in ((on, 1, "note_on", n.velocity),
+                                           (off, 0, "note_off", 0)):
+                events.append((tick, order, mido.Message(
+                    kind, note=n.midi, velocity=vel, channel=channel, time=0)))
     for clip in track.clips:
-        if clip.clip_type == "sample":
+        if clip.clip_type == "sample" or played is not None:
             continue
         for n in clip.note_events:
             if not 0 <= n.midi_note <= 127:

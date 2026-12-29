@@ -388,6 +388,19 @@ _PROCESSORS = {
 }
 
 
+# The same in stores/playback.ts, so the studio sounds like the export.
+GLUE = {"threshold_db": -20.0, "ratio": 1.8, "attack_seconds": 0.03,
+        "release_seconds": 0.2}
+GLUE_DRIVE = 1.35
+
+
+def glue(data: np.ndarray, rate: int) -> np.ndarray:
+    """What a mixing desk does to a whole band: loud moments pull everything
+    together a little, and soft saturation adds warmth."""
+    data = _fx_compressor(data, rate, GLUE)
+    return np.tanh(data * GLUE_DRIVE) / np.float32(np.tanh(GLUE_DRIVE))
+
+
 def loudness(data: np.ndarray, rate: int) -> float:
     """How loud music sounds, in dB (close to LUFS): low notes count less,
     the presence region counts more, quiet passages do not count."""

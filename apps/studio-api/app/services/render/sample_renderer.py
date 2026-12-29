@@ -15,6 +15,7 @@ from ...models.song import Clip, SongProject, StemRef, Track
 from .. import asset_repo, timing
 from ..audio_io import (AudioReadError, read_audio, resample_linear, stretch,
                         to_stereo, write_wav)
+from . import levels
 from .soundfont_renderer import SAMPLE_RATE, _register_stem_asset, track_fingerprint
 
 log = logging.getLogger(__name__)
@@ -100,6 +101,8 @@ def render_sample_track(project: SongProject, track: Track,
     if peak > 1.0:
         out /= peak  # per-stem safety normalization
         warnings.append(f"track {track.name!r}: stem peaked at {peak:.2f}, normalized")
+    if project.mix_settings.leveled and any(c.loop for c in track.clips):
+        out = levels.even_out(out, SAMPLE_RATE, track.track_type)
     write_wav(out_path, out, SAMPLE_RATE)
     return warnings
 

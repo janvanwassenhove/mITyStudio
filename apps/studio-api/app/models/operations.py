@@ -29,7 +29,7 @@ OperationType = Literal[
     "change_key", "set_chords",
     "change_tempo", "import_score", "arrange_from_score", "add_effect",
     "update_effect", "update_mix", "auto_mix", "finalize_ending",
-    "glue_sections",
+    "glue_sections", "make_fuller",
     "create_vocal_track",
     "assign_voice_profile", "sing_again", "set_vocal_style",
     "play_with_band",
@@ -62,9 +62,11 @@ OP_REGISTRY: dict[str, dict[str, str]] = {
         "use": ""},
     "update_track": {
         "params": "track (name or id), name? (rename), volume? (0-2), "
-                  "pan? (-1..1), mute?, solo?",
-        "use": "balance the mix: keep lead vocal on top, pan doubled parts "
-               "apart, duck pads under vocals"},
+                  "pan? (-1..1), mute?, solo?, double? (true|false)",
+        "use": "balance the mix: keep lead vocal on top, duck pads under "
+               "vocals. double plays an instrument part twice, left and "
+               "right: wide and thick, for one or two parts at most (leave "
+               "pan at 0). Never copy a track for that"},
     "remove_track": {
         "params": "track (name or id)",
         "use": "delete a track the user no longer wants"},
@@ -150,14 +152,28 @@ OP_REGISTRY: dict[str, dict[str, str]] = {
         "params": "track, effect_id or effect_type, enabled?, params?",
         "use": "tweak or disable an effect already on the track"},
     "update_mix": {
-        "params": "master_volume? (0-2), normalize?, limiter?",
-        "use": "master output settings for the final mix"},
+        "params": "master_volume? (0-2), normalize?, limiter?, feel? "
+                  "(written|tight|natural|loose), glue? (true|false)",
+        "use": "the whole song. feel is how the notes are played when it is "
+               "rendered: human timing and touch, joined notes, piano pedal, "
+               "swells and vibrato (written = exactly as typed). So write "
+               "clean notes, do not add random timing. glue is light "
+               "compression and warmth on the master"},
     "auto_mix": {
         "params": "(none)",
         "use": "balance the whole song in one step — role-appropriate levels "
                "and pan per track plus the few effects that earn their place "
                "(vocal compression/reverb, bass compression). Use this "
                "instead of hand-setting a level on every track"},
+    "make_fuller": {
+        "params": "(none)",
+        "use": "the song sounds thin, electronic, mono, note after note, or "
+               "too much like MIDI: do this first. One step with recorded "
+               "instruments instead of computer ones, a human feel, one or "
+               "two parts doubled left and right, a warm layer under the "
+               "choruses, measured levels, one room and a glued master. A "
+               "full song (create_song with parts) should end with it; it "
+               "includes glue_sections, auto_mix and finalize_ending"},
     "glue_sections": {
         "params": "(none)",
         "use": "make the song flow instead of sounding like separate blocks: "

@@ -308,3 +308,31 @@ test('one slow track does not keep the others silent', async ({ page, request })
   release()
   await expect.poll(loaded).toBe(2)
 })
+
+test('an older song is made fuller in one step, told in words, and taken back', async ({ page, request }) => {
+  const id = await newSong(request, 'Paper Boats')
+  await openSong(page, id)
+  await page.getByRole('button', { name: en.fuller.make, exact: true }).click()
+  await expect(page.getByText(en.fuller.done)).toBeVisible({ timeout: 40_000 })
+  await expect(page.getByText(en.fuller.did.mix)).toBeVisible()
+  expect((await stored(request, id)).mix_settings).toMatchObject({ leveled: true, glue: true })
+
+  await page.getByRole('button', { name: en.fuller.takeBack, exact: true }).click()
+  await expect.poll(async () => (await stored(request, id)).mix_settings.leveled).toBe(false)
+  await expect(page.getByText(en.fuller.offer)).toBeHidden()          // not asked again
+  // whoever changes their mind finds it in the mixer
+  await page.getByRole('tab', { name: en.studio.mixer }).click()
+  await expect(page.getByRole('button', { name: en.fuller.make, exact: true })).toBeVisible()
+  await page.getByLabel(en.mixer.feel).selectOption('loose')
+  await expect.poll(async () => (await stored(request, id)).mix_settings.feel).toBe('loose')
+})
+
+test('"not now" is remembered for that song', async ({ page, request }) => {
+  const id = await newSong(request, 'Quiet Please')
+  await openSong(page, id)
+  await page.getByRole('button', { name: en.fuller.no, exact: true }).click()
+  await expect(page.getByText(en.fuller.offer)).toBeHidden()
+  await page.reload()
+  await expect(page.locator('.track-label').first()).toBeVisible()
+  await expect(page.getByText(en.fuller.offer)).toBeHidden()
+})

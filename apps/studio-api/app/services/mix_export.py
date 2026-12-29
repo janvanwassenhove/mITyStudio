@@ -24,7 +24,7 @@ from . import asset_repo, live_band, project_repo, vocal_engine
 from .audio_io import AudioReadError, write_wav
 from .capabilities import ffmpeg_path
 from .render import sample_renderer, soundfont_renderer
-from .render.effects import apply_effect_chain, limit, loudness
+from .render.effects import apply_effect_chain, glue, limit, loudness
 from .render.stem_effects import track_audio
 from .render.soundfont_renderer import SAMPLE_RATE, track_fingerprint
 
@@ -162,6 +162,11 @@ def mixdown(project: SongProject, job: ExportJob) -> np.ndarray:
         master, SAMPLE_RATE, project.mix_settings.master_effects)
     job.warnings.extend(f"master: {w}" for w in master_warnings)
     settings = project.mix_settings
+    if settings.glue:
+        # it works on loud moments, so on the same level for every song
+        now = loudness(master, SAMPLE_RATE)
+        if now > -69:
+            master = glue(master * 10 ** ((LOUDNESS - now) / 20), SAMPLE_RATE)
     if settings.normalize:
         # about as loud as other music. Without the limiter the peaks decide
         # how loud it can be.
