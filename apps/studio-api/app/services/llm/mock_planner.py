@@ -8,7 +8,8 @@ from __future__ import annotations
 import re
 
 _STYLES = ["punk", "rock", "metal", "pop", "jazz", "blues", "edm", "dance",
-           "house", "techno", "folk", "country", "hiphop", "reggae"]
+           "house", "techno", "folk", "country", "hiphop", "reggae",
+           "schlager", "meezinger", "levenslied"]
 
 _SECTION_WORDS = ["intro", "verse", "chorus", "bridge", "outro", "drop",
                   "breakdown", "solo"]

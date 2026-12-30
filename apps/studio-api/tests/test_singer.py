@@ -442,6 +442,43 @@ def test_punk_is_sung_with_force(workspace):
     assert "octave" not in engine.job_of(p, engine.phrases_of(p, track)[0], 0, s)
 
 
+@pytest.mark.parametrize("style", ["singalong", "levenslied"])
+def test_a_singalong_is_belted_with_a_tune_that_returns(workspace, style):
+    """A full voice like in rock, but lower, and easy to remember."""
+    from app.services.music_gen import generate_vocal_melody
+    from app.services.singer.styles import tune_kind
+    lines = ["Schenk nog eens een glaasje in", "Morgen krijgt een nieuw begin",
+             "Heel de straat die zingt vannacht", "Niemand die op morgen wacht"]
+    p = SongProject(title="t", bpm=124, key="C major", style="meezinger")
+    p.sections = [Section(name=n, start_bar=i * 8, length_bars=8, energy=0.9)
+                  for i, n in enumerate(("Couplet", "Refrein"))]
+    p.lyrics.lines = [LyricsLine(section_id=s.id, text=t)
+                      for s in p.sections for t in lines]
+    kind = tune_kind("sing", style)
+    assert kind == "belted" and tune_kind("sing", "punk") == "shouted"
+    assert not tune_kind("soft", style) and not tune_kind("sing", "pop")
+
+    def tune(section, **how):
+        return [n.midi_note for n in generate_vocal_melody(
+            p, section, lines, voice="male", **how).note_events]
+    verse, chorus = (tune(s, loud=kind) for s in p.sections)
+    assert np.median(chorus) >= np.median(verse) + 3
+    assert np.median(chorus) < np.median(tune(p.sections[1], loud="shouted"))
+    assert chorus[-1] % 12 in (0, 4, 7)              # home
+    # seven syllables a line: the first and third go the same way
+    first, second, third = (np.array(chorus[i * 7:i * 7 + 7]) for i in range(3))
+    assert np.abs(first - third).sum() <= np.abs(first - second).sum()
+    track = Track(name="Zang", track_type="lead_vocal", vocal_genre=style,
+                  demo_voice="male")
+    track.clips = [generate_vocal_melody(p, s, lines, loud=kind, voice="male")
+                   for s in p.sections]
+    p.tracks = [track]
+    ref = workspace.root / "ref.wav"
+    write_wav(ref, np.zeros((RATE, 1), np.float32), RATE)
+    s = engine.setup_of(p, track, ref, "male")
+    assert s.octave["male"] == 0 and s.mood == engine.MOODS["powerful"]
+
+
 def test_a_new_take_of_one_line_leaves_its_neighbours_alone(
         workspace, fake_singer, tmp_path, monkeypatch):
     """Two lines close together are sung in one go."""

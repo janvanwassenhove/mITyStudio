@@ -137,7 +137,14 @@ COMPOSE LIKE A PRODUCER (use the asset data):
   sung at full strength by themselves: high, with a chorus above the verse and
   long last notes. That needs room: from about 150 bpm write 4-7 syllables per
   line in the chorus, words to shout along ending on an open vowel, or give a
-  line four bars. A backing_vocal on the chorus only makes it a gang. If "singing" says installed=false,
+  line four bars. A backing_vocal on the chorus only makes it a gang.
+  A "meezinger", schlager or carnival song (vocal_genre singalong) and a
+  levenslied or smartlap (vocal_genre levenslied) are belted too, with a tune
+  that comes back every second line. Write four short rhyming chorus lines of
+  6-8 syllables that a room full of people knows after one time, plain words,
+  the title in them, and a backing_vocal on the chorus. A levenslied tells one
+  person's story in the verses and is slower (80-105 bpm). Accordion belongs
+  in both. If "singing" says installed=false,
   still write lyrics and melody, and tell the user that the singing voice is
   installed from the Voices screen."""
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 # id: (the model's words, song styles it belongs to, vocal sound that suits it)
 STYLES: dict[str, tuple[str, tuple[str, ...], str]] = {
-    "pop": ("Modern studio pop ballad", ("pop", "indie", "schlager"), "pop"),
+    "pop": ("Modern studio pop ballad", ("pop", "indie"), "pop"),
     "ballad": ("Intimate acoustic singer-songwriter",
                ("ballad", "singer-songwriter", "acoustic", "slow"), "intimate"),
     "rock": ("Powerful arena hard rock vocal",
@@ -44,10 +44,24 @@ STYLES: dict[str, tuple[str, tuple[str, ...], str]] = {
                 ("lullaby", "slaapliedje"), "intimate"),
     "chanson": ("Poetic French chanson vocal",
                 ("chanson", "kleinkunst"), "intimate"),
+    # everybody joins in: schlager, carnival, après-ski
+    "singalong": ("Broadway musical theatre belting",
+                  ("singalong", "sing-along", "meezing", "schlager",
+                   "carnaval", "karneval", "polonaise", "feestlied",
+                   "feestnummer", "apres ski", "après-ski", "après ski",
+                   "nederlandstalig"), "pop"),
+    # the Dutch tearjerker: a big voice with a sob in it
+    "levenslied": ("Theatrical expressive cabaret vocal",
+                   ("levenslied", "smartlap", "volkszanger",
+                    "tranentrekker"), "hall"),
 }
 
 # sung at full strength unless the user asks for soft
-LOUD = ("rock", "punk", "metal")
+SHOUTED = ("rock", "punk", "metal")
+BELTED = ("singalong", "levenslied")
+LOUD = SHOUTED + BELTED
+# these say little about the way of singing: any other word in the style wins
+_VAGUE = ("ballad", "slow", "acoustic", "singer-songwriter", "nederlandstalig")
 
 _KEYWORDS = sorted(((k, sid) for sid, (_, keys, _s) in STYLES.items()
                     for k in keys), key=lambda x: -len(x[0]))
@@ -58,6 +72,14 @@ def is_loud(delivery: str, style: str) -> bool:
     return delivery == "powerful" or (delivery == "sing" and style in LOUD)
 
 
+def tune_kind(delivery: str, style: str) -> str:
+    """What such a voice needs from a melody: "belted" is one that a whole
+    room can sing along with, "shouted" is hammered; "" is any other."""
+    if not is_loud(delivery, style):
+        return ""
+    return "belted" if style in BELTED else "shouted"
+
+
 def words_for(style: str) -> str:
     return STYLES[style][0] if style in STYLES else ""
 
@@ -66,7 +88,7 @@ def style_of(text: str) -> str:
     """The singing style that belongs to a song's style ("pop punk" is punk);
     "" when none does."""
     text = text.lower()
-    found = [(sid != "ballad", text.rfind(k) + len(k), len(k), sid)
+    found = [(k not in _VAGUE, text.rfind(k) + len(k), len(k), sid)
              for k, sid in _KEYWORDS if k in text]
     # "pop punk" is punk: the last word says what it is; "ballad" says little
     return max(found)[3] if found else ""

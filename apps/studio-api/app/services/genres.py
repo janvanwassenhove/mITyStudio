@@ -30,7 +30,7 @@ class GenreProfile:
     degrees_major: tuple[int, ...] = (0, 3, 4, 0)
     degrees_minor: tuple[int, ...] = (0, 5, 2, 6)
     chord_style: str = "keys"         # keys|power|strum|skank|stab|pad
-    bass_style: str = "pop"           # pop|drive|walk|octave|bossa|funk|reggae|half|sparse
+    bass_style: str = "pop"           # pop|drive|walk|octave|bossa|funk|reggae|half|sparse|polka
 
 
 # groove ids implemented in music_gen.generate_drums:
@@ -76,6 +76,10 @@ _FAMILIES: dict[str, GenreProfile] = {p.family: p for p in [
                  degrees_minor=(0, 5, 2, 6), bass_style="half"),
     GenreProfile("country", "Country / Folk", "train", (90, 130),
                  degrees_major=(0, 3, 4, 0), chord_style="strum"),
+    GenreProfile("schlager", "Schlager / Meezinger / Levenslied", "train",
+                 (90, 136), degrees_major=(0, 3, 4, 0),
+                 degrees_minor=(0, 3, 4, 0), chord_style="skank",
+                 bass_style="polka"),
     GenreProfile("ballad", "Ballad / Singer-songwriter", "sparse", (60, 85),
                  degrees_major=(0, 4, 5, 3), chord_style="keys",
                  bass_style="sparse"),
@@ -120,7 +124,14 @@ _KEYWORDS: dict[str, str] = {
     "ambient": "ambient", "cinematic": "ambient", "chill": "ambient",
     "soundtrack": "ambient", "orchestral": "ambient", "classical": "ambient",
     # pop
-    "pop": "pop", "indie": "pop", "schlager": "pop",
+    "pop": "pop", "indie": "pop",
+    # everybody sings along
+    "schlager": "schlager", "meezinger": "schlager", "singalong": "schlager",
+    "sing-along": "schlager", "levenslied": "schlager",
+    "smartlap": "schlager", "volkszanger": "schlager",
+    "carnaval": "schlager", "karneval": "schlager",
+    "polonaise": "schlager", "polka": "schlager", "feestnummer": "schlager",
+    "feestlied": "schlager", "apres ski": "schlager",
 }
 
 # longest keywords first so "bossa nova" wins before "pop" in the same string

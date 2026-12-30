@@ -39,7 +39,11 @@ def _song(style="pop", lines=(("ik zing een lied", 0, 4),)):
 
 @pytest.mark.parametrize("song,style", [
     ("pop punk", "punk"), ("happy bossa nova pop", "pop"), ("Deep House", "dance"),
-    ("jazz ballad", "jazz"), ("hip hop", "rap"), ("ambient", ""), ("", "")])
+    ("jazz ballad", "jazz"),
+    ("Hollandse meezinger", "singalong"), ("schlager", "singalong"),
+    ("levenslied", "levenslied"), ("Nederlandstalig", "singalong"),
+    ("rock, Nederlandstalig", "rock"), ("Nederlandstalige kleinkunst", "chanson"),
+    ("hip hop", "rap"), ("ambient", ""), ("", "")])
 def test_the_song_suggests_a_way_of_singing(song, style):
     assert style_of(song) == style
 

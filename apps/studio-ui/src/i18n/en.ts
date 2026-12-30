@@ -612,6 +612,7 @@ export default {
       blues: 'Blues', country: 'Country', folk: 'Folk', reggae: 'Reggae', bossa: 'Bossa nova',
       funk: 'Funk / disco', synthpop: 'Synthpop (80s)', dance: 'Dance / electropop',
       musical: 'Musical', opera: 'Opera', lullaby: 'Lullaby', chanson: 'Chanson',
+      singalong: 'Sing-along / schlager', levenslied: 'Levenslied (Dutch tearjerker)',
     },
     sounds: {
       dry: 'Dry, close by', pop: 'Pop, polished', intimate: 'Intimate', warm: 'Warm',

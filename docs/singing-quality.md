@@ -100,6 +100,12 @@ punk" against "calm" and "talking" (CLAP). The words "powerful belted" alone gav
 
 A fiercer example of the voice for the voice step made no difference.
 
+**Sing-alongs and levenslied** (`styles.BELTED`) use the same full voice with
+another tune (`tune_kind`): three semitones lower, so that everybody can join in,
+lines 1 and 3 share a tune, every second line comes home and the very last note
+is held longest. The band has its own family, `schlager`: accordion, oompah bass
+and chords on the offbeat.
+
 **Rap** is spoken, not sung: `generate_vocal_melody` lays the words on the
 16th grid at talking speed, with the small rises and the falling line end of
 speech, and the model gets another description. The voice stays at talking
@@ -122,7 +128,7 @@ that strays is played once more and the better one is kept.
   every part well audible. `open_up` corrects a recording that still came out
   dull.
 - It is one recording: a single instrument cannot be balanced afterwards.
-- "Make a full song" adds a band by itself in the genres of `PLAYS_WELL`: rock,
+- "Make a full song" adds a band by itself in the genres of `PLAYS_WELL`: rock, schlager,
   pop and hip hop. The chat and MCP use `play_with_band`, in any genre.
 
 Measured on an RTX 3050 with 8 GB, eight bars each: all twelve genres kept to

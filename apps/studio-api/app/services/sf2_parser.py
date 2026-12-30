@@ -321,7 +321,7 @@ _WANTED: dict[str, dict[str, int]] = {
                "funk": 27, "reggae": 27, "jazz": 26, "soul": 26, "hiphop": 26,
                "bossa": 24, "ambient": 27},
     "keys": {"": 0, "rock": 1, "synthwave": 5, "bossa": 4, "funk": 4,
-             "soul": 4, "hiphop": 4, "reggae": 16},
+             "soul": 4, "hiphop": 4, "reggae": 16, "schlager": 21},
     "strings": {"": 48, "synthwave": 50, "ambient": 49},
     "brass": {"": 61, "jazz": 56},
     "synth": {"": 81, "ambient": 89, "synthwave": 90, "ballad": 89,
@@ -361,12 +361,13 @@ def find_best_soundfont(track_type: str, family: str = ""
         for preset in presets:
             fit, _ = score_soundfont_for_track({"presets": [preset]},
                                                track_type, asset.filename)
-            if fit <= 0:
+            just_that = complete and preset["program"] == wanted \
+                and preset["bank"] == (128 if track_type == "drums" else 0)
+            if fit <= 0 and not just_that:
                 continue
             fit = min(fit, 8.0)
-            if complete and preset["program"] == wanted \
-                    and preset["bank"] == (128 if track_type == "drums" else 0):
-                fit += 5.0
+            if just_that:       # an accordion has no name that says "keys"
+                fit = max(fit, 5.0) + 5.0
             if track_type == "guitar" and family != "rock" and any(
                     k in f"{preset['name']} {asset.filename}".lower()
                     for k in _HEAVY):

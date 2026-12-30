@@ -38,7 +38,7 @@ KEEP = 4                  # recordings kept per song, for undo
 
 # Genres in which the recording sounds more like the genre than the separate
 # instruments do (docs/singing-quality.md). In the others it is there on request.
-PLAYS_WELL = {"rock", "pop", "hiphop"}
+PLAYS_WELL = {"rock", "pop", "hiphop", "schlager"}
 
 # What a producer would write on the session sheet. {i} = the instruments.
 SOUND = {
@@ -64,6 +64,8 @@ SOUND = {
               "jazzy rhodes chords, vinyl warmth",
     "country": "country band, {i}, acoustic guitar strumming, pedal steel, "
                "live drums, warm Nashville studio recording",
+    "schlager": "Dutch schlager party band, {i}, accordion, oompah bass, "
+                "steady live drums, cheerful polished studio production",
     "ballad": "intimate ballad, {i}, soft piano, gentle live drums, warm "
               "natural studio recording",
     "ambient": "cinematic ambient, {i}, evolving textures, soft strings, wide "
@@ -76,7 +78,8 @@ _NAMES = {
 _GUITAR = {"rock": "distorted electric guitars", "country": "acoustic guitar",
            "bossa": "nylon guitar", "jazz": "hollow-body jazz guitar"}
 _KEYS = {"soul": "rhodes piano", "funk": "clavinet", "hiphop": "rhodes piano",
-         "reggae": "organ", "synthwave": "synthesizer", "jazz": "grand piano",
+         "reggae": "organ", "schlager": "accordion",
+         "synthwave": "synthesizer", "jazz": "grand piano",
          "dance": "synthesizer"}
 
 

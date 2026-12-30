@@ -34,6 +34,8 @@ def test_multiword_styles_resolve_to_real_families():
     assert resolve_family("synthwave") == "synthwave"
     assert resolve_family("trap beat") == "hiphop"
     assert resolve_family("country road song") == "country"
+    assert resolve_family("vrolijke meezinger") == "schlager"
+    assert resolve_family("levenslied") == "schlager"
     assert resolve_family("") == "pop"                 # sane default
     assert resolve_family("something unheard of") == "pop"
 

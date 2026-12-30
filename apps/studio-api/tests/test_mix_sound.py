@@ -34,7 +34,7 @@ def test_a_genre_gets_its_own_instruments(monkeypatch):
             self.original_path = name
             self.extension = name[-4:]
             self.file_size = size
-    gm = {0: "Grand Piano", 26: "Jazz Guitar", 27: "Clean Guitar",
+    gm = {0: "Grand Piano", 21: "Accordion", 26: "Jazz Guitar", 27: "Clean Guitar",
           29: "Overdrive Guitar", 30: "Distortion Guitar",
           32: "Acoustic Bass", 33: "Fingered Bass", 34: "Picked Bass"}
     full = [{"bank": 0, "program": i, "name": gm.get(i, f"Sound {i}")}
@@ -59,6 +59,9 @@ def test_a_genre_gets_its_own_instruments(monkeypatch):
     assert pick("guitar", "pop") == ("good.sf3", "Clean Guitar")
     assert pick("guitar", "rock") == ("good.sf3", "Overdrive Guitar")
     assert pick("bass", "jazz") == ("good.sf3", "Acoustic Bass")
+    assert pick("keys", "pop") == ("good.sf3", "Grand Piano")
+    # no word for "keys" in its name, and still the one that belongs there
+    assert pick("keys", "schlager") == ("good.sf3", "Accordion")
     assert pick("drums", "rock") == ("good.sf3", "Power")
     assert pick("drums", "") == ("good.sf3", "Standard")
 

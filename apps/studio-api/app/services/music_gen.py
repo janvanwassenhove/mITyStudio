@@ -427,6 +427,14 @@ def generate_bassline(project: SongProject, section: Section) -> Clip:
             for i, pitch in enumerate(walk[:int(bpb)]):
                 _note(notes, pitch, base + i, 0.92, 92 + rng.randint(-4, 8),
                       rng, length, 0.015)
+        elif prof.bass_style == "polka":
+            # oompah: root on 1, the fifth below on 3
+            _note(notes, root, base, 0.9, 106, rng, length, 0.008)
+            if bpb >= 4:
+                _note(notes, fifth, base + 2, 0.9, 100, rng, length, 0.008)
+            if next_root != root:
+                _note(notes, next_root + rng.choice([-2, -1, 1, 2]),
+                      base + bpb - 0.5, 0.45, 86, rng, length, 0.008)
         elif prof.bass_style == "octave":
             # off-beat octave bounce
             for b in range(int(bpb)):
@@ -818,7 +826,7 @@ def generate_vocal_melody(project: SongProject, section: Section,
                           lyrics_lines: list[str],
                           rap: bool = False,
                           harmony: bool = False,
-                          pace: float = 1.0, loud: bool = False,
+                          pace: float = 1.0, loud: str | bool = "",
                           voice: str = "") -> Clip:
     """Singable vocal melody: exactly ONE note per syllable, so that every
     word lands on its own note.
@@ -830,8 +838,10 @@ def generate_vocal_melody(project: SongProject, section: Section,
     listener expects (and it is sung only once). Rap has the same feeling for
     the words, at the speed and with the small range of talking.
 
-    `loud` is for punk, rock and metal: a chorus well above the verse, lines
-    in pairs without a breath between them, and long last notes."""
+    `loud` puts a chorus well above the verse, with long last notes. For punk,
+    rock and metal ("shouted") lines come in pairs without a breath between
+    them; a "belted" song has a tune that comes back every second line, so
+    that a room full of people has it at once."""
     bpb = project.beats_per_bar
     length = section.length_bars * bpb
     scale = scale_notes(project.key)
@@ -847,9 +857,12 @@ def generate_vocal_melody(project: SongProject, section: Section,
     slot = length / len(lines)          # beats available per line
     center = 65 if section.energy > 0.6 else 62
     chorus = _is_chorus(section)
-    loud = loud and not rap
+    belted = loud == "belted" and not rap
+    loud = bool(loud) and not rap
     if loud:
-        center = (64 if chorus else 59) + (5 if voice == "female" else 0)
+        # a tenor's shout, or a height at which everybody can join in
+        center = (64 if chorus else 59) - (3 if belted else 0) \
+            + (5 if voice == "female" else 0)
     pace = max(pace, 0.5)
     language = lyric_text.resolve_lyrics_language(project)
     step = _vocal_step(project.bpm, pace * (0.5 if rap else 1.0))
@@ -870,7 +883,8 @@ def generate_vocal_melody(project: SongProject, section: Section,
         return float(round(beat)) if slot >= 2 else beat
 
     for li, (line, syls) in enumerate(lines):
-        rng = random.Random(f"{project.id}:{kind}:{li}:vocal"
+        tune = li % 2 if belted and li < len(lines) - 1 else li
+        rng = random.Random(f"{project.id}:{kind}:{tune}:vocal"
                             + (f":{project.lyrics.tune}" if project.lyrics.tune
                                else ""))
         line_start = grid(li * slot)
@@ -903,11 +917,14 @@ def generate_vocal_melody(project: SongProject, section: Section,
                 space = room - offset
             breath = min(max(0.35 / beat_s, space * 0.12), space * 0.3) \
                 if not rap else min(0.12 / beat_s, space * 0.1)
-            if loud and last and li % 2 == 0 and li < len(lines) - 1:
+            if loud and not belted and last and li % 2 == 0 \
+                    and li < len(lines) - 1:
                 breath = min(0.12 / beat_s, space * 0.05)
             # with bars to spare the words are drawn out instead of leaving
             # a hole in the middle of the song
             hold = (0.4 if rap else 2.0 if last else 1.4) / beat_s
+            if belted and li == len(lines) - 1:
+                hold *= 1.5
             slow = max(rate, min(1.7 * rate,
                                  (0.8 * space - hold) / max(b - a, 1)))
             if rap:
@@ -933,7 +950,7 @@ def generate_vocal_melody(project: SongProject, section: Section,
             home = _nearest_octave(scale[0], center)
             pitch = low
             course = _loud_shape(li, li == len(lines) - 1, chorus) \
-                if loud else None
+                if loud and not belted else None
             if course:
                 top = low + rng.choice([5, 7])
                 pitch = min(chord_at(begin), key=lambda m: abs(
