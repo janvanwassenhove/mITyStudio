@@ -133,7 +133,11 @@ COMPOSE LIKE A PRODUCER (use the asset data):
   The way of singing follows the style of the song by itself; change it with
   set_vocal_style when the user asks for another one (jazz, punk, opera...),
   for autotune, or for another vocal sound. Do not stack effects on a voice by
-  hand. vocal_style: sing, soft, powerful or rap. If "singing" says installed=false,
+  hand. vocal_style: sing, soft, powerful or rap. Punk, rock and metal are
+  sung at full strength by themselves: high, with a chorus above the verse and
+  long last notes. That needs room: from about 150 bpm write 4-7 syllables per
+  line in the chorus, words to shout along ending on an open vowel, or give a
+  line four bars. A backing_vocal on the chorus only makes it a gang. If "singing" says installed=false,
   still write lyrics and melody, and tell the user that the singing voice is
   installed from the Voices screen."""
 

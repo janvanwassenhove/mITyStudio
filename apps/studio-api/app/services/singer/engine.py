@@ -24,7 +24,7 @@ from .. import timing
 from ..audio_io import read_audio, resample_linear, write_wav
 from ..lyric_text import resolve_lyrics_language, spelled, syllable_count
 from . import pace, styles
-from .takes import slowness, unheard_lines, version_path
+from .takes import octave_shift, slowness, unheard_lines, version_path
 from . import DEMO_VOICES, HERE, LANGUAGES, home, python_exe
 
 log = logging.getLogger(__name__)
@@ -511,17 +511,25 @@ class Setup:
     voice: str
     reference: Path
     gender: str | None
+    # loud singing: one octave for the whole song, or a high chorus would end
+    # up below its verse
+    octave: dict[str, int] | None = None
 
 
 def setup_of(project: SongProject, track: Track, reference: Path,
              gender: str | None) -> Setup:
     lang = resolve_lyrics_language(project).lower()
+    loud, notes = styles.is_loud(track.vocal_style, track.vocal_genre), []
+    if loud:
+        notes = track_notes(project, track)
     return Setup(lang if lang in LANGUAGES else "en",
-                 MOODS.get(track.vocal_style, ""),
+                 MOODS["powerful" if loud else track.vocal_style],
                  styles.words_for(track.vocal_genre),
                  round(track.vocal_tune, 2),
                  hashlib.sha256(reference.read_bytes()).hexdigest()[:16],
-                 reference, gender)
+                 reference, gender,
+                 {g: octave_shift(notes, g, loud=True)
+                  for g in ("male", "female")} if notes else None)
 
 
 def job_of(project: SongProject, ph: Phrase, take: int, s: Setup) -> dict:
@@ -537,6 +545,8 @@ def job_of(project: SongProject, ph: Phrase, take: int, s: Setup) -> dict:
         job.update(slow=ph.slow, lead=LEAD, bpm=project.bpm / ph.slow)
     if s.style:
         job["style"] = s.style
+    if s.octave:
+        job["octave"] = s.octave
     key = hashlib.sha256(json.dumps(
         [SINGER_VERSION, s.voice, job], sort_keys=True,
         ensure_ascii=False).encode()).hexdigest()[:24]

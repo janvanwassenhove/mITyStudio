@@ -630,6 +630,7 @@ export default {
   },
   vocal: {
     fitsSong: 'Passend zum Lied ({name})', suggested: '{name} (passt zum Lied)', delivery: 'Kraft',
+    loudStyle: 'Kraftvoll, wie es zu {name} gehört',
     autotune: 'Autotune', sound: 'Klang der Stimme', adjust: 'Effekte selbst anpassen ({n})',
     rapHint: 'Rap hat einen anderen Rhythmus. Schreibe mit dem Knopf unten eine neue Melodie.',
     tune: {
@@ -645,7 +646,7 @@ export default {
     },
     sounds: {
       dry: 'Trocken, nah', pop: 'Pop, poliert', intimate: 'Intim', warm: 'Warm',
-      rock: 'Rock, raue Kante', hiphop: 'Hip-Hop, weit vorn', hall: 'Großer Saal',
+      rock: 'Rock, raue Kante', punk: 'Punk, rau und geschrien', hiphop: 'Hip-Hop, weit vorn', hall: 'Großer Saal',
       autotune: 'Autotune-Effekt', telephone: 'Durchs Telefon',
     },
   },

@@ -395,6 +395,53 @@ def test_a_chorus_that_returns_has_the_same_tune():
     assert a == b != c
 
 
+def test_punk_is_sung_with_force(workspace):
+    """High in the voice, a chorus above the verse, held last notes and no
+    four lines with the same course."""
+    from app.services import vocal_sounds
+    from app.services.music_gen import generate_vocal_melody
+    from app.services.vocal_engine import vocal_fingerprint
+    lines = ["De straat is leeg, de lampen branden zacht",
+             "Ik loop naar huis en denk aan wat je zei"] * 2
+    p = SongProject(title="t", bpm=174, key="E major", style="punk")
+    p.sections = [
+        Section(name=n, start_bar=i * 8, length_bars=8, energy=0.9)
+        for i, n in enumerate(("Couplet", "Voorrefrein", "Refrein"))]
+    p.lyrics.lines = [LyricsLine(section_id=s.id, text=t)
+                      for s in p.sections for t in lines]
+    track = Track(name="Zang", track_type="lead_vocal", vocal_genre="punk",
+                  demo_voice="male")
+    track.clips = [generate_vocal_melody(p, s, lines, loud=True, voice="male")
+                   for s in p.sections]
+    p.tracks = [track]
+    verse, pre, chorus = ([n.midi_note for n in c.note_events]
+                          for c in track.clips)
+    assert np.median(chorus) >= np.median(verse) + 3
+    assert np.median(pre) < np.median(chorus)
+    for c in track.clips:
+        size = [n.duration_beats for n in c.note_events]
+        per = len(size) // 4
+        assert size[per - 1] > 1.5 * np.median(size)
+        assert c.note_events[-1].start_beat + size[-1] <= 32
+        tunes = {tuple(np.diff([n.midi_note for n in
+                                c.note_events[i * per:(i + 1) * per]]))
+                 for i in range(4)}
+        assert len(tunes) >= 3
+    ref = workspace.root / "ref.wav"
+    write_wav(ref, np.zeros((RATE, 1), np.float32), RATE)
+    s = engine.setup_of(p, track, ref, "male")
+    jobs = [engine.job_of(p, ph, 0, s) for ph in engine.phrases_of(p, track)]
+    assert {j["mood"] for j in jobs} == {engine.MOODS["powerful"]}
+    # one octave for the whole song, where a man has to give all he has
+    assert all(j["octave"]["male"] == 0 for j in jobs)
+    assert takes.octave_shift(jobs[0]["notes"], "male") == -12
+    assert vocal_fingerprint(p, track).endswith(":loud")
+    assert vocal_sounds.fitting_sound(p, track) == "punk"
+    track.vocal_style = "soft"
+    s = engine.setup_of(p, track, ref, "male")
+    assert "octave" not in engine.job_of(p, engine.phrases_of(p, track)[0], 0, s)
+
+
 def test_a_new_take_of_one_line_leaves_its_neighbours_alone(
         workspace, fake_singer, tmp_path, monkeypatch):
     """Two lines close together are sung in one go."""

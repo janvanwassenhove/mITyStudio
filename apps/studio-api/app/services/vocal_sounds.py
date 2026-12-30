@@ -46,6 +46,10 @@ SOUNDS: dict[str, list[tuple[str, dict]]] = {
     "rock": [_eq(-4, 3, 1.5, 2500), _comp(-26, 5, 7.5),
              ("distortion", {"drive": 2.5, "mix": 0.2}),
              ("doubler", {"mix": 0.15}), _ENDS, _room(0.1, 0.4)],
+    # shouted into a cheap microphone in a small room
+    "punk": [_eq(-6, 4, 1.5, 2200), _comp(-28, 7, 3.5),
+             ("distortion", {"drive": 6, "mix": 0.4}),
+             ("doubler", {"mix": 0.3}), _room(0.07, 0.25, 0.01)],
     "hiphop": [_eq(-3, 2, 2.5, 3500), ("deesser", {"amount": 0.5}),
                _comp(-26, 5, 9.5), ("doubler", {"mix": 0.3}),
                ("delay", {"mix": 0.35, "time_seconds": 0.25, "feedback": 0.3}),

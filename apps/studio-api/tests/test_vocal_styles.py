@@ -120,7 +120,7 @@ def test_a_sound_replaces_the_last_one_and_keeps_own_effects():
 
 def test_options_for_the_screen(client):
     r = client.get("/api/settings/vocal-options?style=pop punk&bpm=150").json()
-    assert r["suggested_style"] == "punk" and r["sound_for_style"][""] == "rock"
+    assert r["suggested_style"] == "punk" and r["sound_for_style"][""] == "punk"
     assert set(r["styles"]) == set(STYLES)
     assert r["sounds"]["pop"][0]["effect_type"] == "eq"
 
@@ -368,3 +368,55 @@ for line in sys.stdin:
         assert engine._running is None
     finally:
         engine.close_worker()
+
+
+def test_a_take_an_octave_too_low_is_brought_back():
+    notes = [{"pitch": 66, "onset": 0.0, "offset": 0.5},
+             {"pitch": 69, "onset": 0.5, "offset": 1.0}]
+    hz = [440 * 2 ** ((n["pitch"] - 69) / 12) for n in notes]
+    f0 = np.repeat(hz, 25)
+    f0[::7] = 0
+    assert takes.octave_off(f0, 0.02, notes) == 0
+    assert takes.octave_off(f0 / 2, 0.02, notes) == 12
+    assert takes.octave_off(f0 * 1.06, 0.02, notes) == 0
+    assert takes.octave_off(np.zeros(50), 0.02, notes) == 0
+
+
+def _hz(x, rate):
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)), 8 * len(x)))
+    return np.argmax(spec) * rate / (8 * len(x))
+
+
+def test_bending_changes_the_pitch_and_not_the_timing():
+    rate, n = 24000, 48000
+    t = np.arange(n) / rate
+    w = np.sin(2 * np.pi * 220 * t).astype(np.float32)
+    w[:12000] = w[36000:] = 0                          # sound from 0.5 to 1.5
+    f0 = np.where((np.arange(100) >= 25) & (np.arange(100) < 75), 220.0, 0.0)
+    out = takes.bend(w, rate, f0, f0 * 1.05, 0.02)
+    assert len(out) == n
+    assert abs(_hz(out[16000:32000], rate) - 231) < 1.5
+    loud = np.flatnonzero(np.abs(out) > 0.3) / rate
+    assert abs(loud[0] - 0.5) < 0.03 and abs(loud[-1] - 1.5) < 0.03
+    assert np.allclose(takes.bend(w, rate, f0, f0, 0.02), w, atol=1e-6)
+
+
+def test_the_words_of_the_take_get_the_colour_of_the_voice():
+    rate, n = 24000, 48000
+    rng = np.random.default_rng(1)
+    beat = (np.arange(n) // 1200 % 2).astype(np.float32)   # quick syllables
+    sung = rng.normal(0, 0.1, n).astype(np.float32) * beat
+    dark = np.convolve(rng.normal(0, 0.1, n), np.ones(12) / 12, "same")
+    out = takes.colour(sung, dark.astype(np.float32), rate)
+    assert len(out) == n
+
+    def tilt(x):
+        s = np.abs(np.fft.rfft(x)) ** 2
+        k = len(s) // 6                                    # 2 kHz
+        return 10 * np.log10(s[2 * k:].sum() / s[:k].sum())
+    assert abs(tilt(out) - tilt(dark)) < 3 < tilt(sung) - tilt(dark)
+    # the syllables stay apart although the voice mumbles through
+    on = np.sqrt(np.mean(out[beat == 1] ** 2))
+    assert np.sqrt(np.mean(out[beat == 0] ** 2)) < 0.3 * on
+    same = takes.colour(sung, sung, rate)
+    assert np.allclose(same[2000:-2000], sung[2000:-2000], atol=2e-3)

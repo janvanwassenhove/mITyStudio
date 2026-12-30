@@ -17,7 +17,7 @@ from ..models.song import (Clip, Effect, LyricsLine, Section, SectionChord,
                            SongProject, Track, INSTRUMENT_TRACK_TYPES,
                            midi_to_pitch_name)
 from . import asset_repo, chords, music_gen
-from .singer.styles import STYLES, style_of
+from .singer.styles import STYLES, is_loud, style_of
 
 log = logging.getLogger(__name__)
 
@@ -587,7 +587,8 @@ def op_generate_melody(project: SongProject, p: dict) -> str:
         # sung/rapped vocals: one note per syllable (clone-engine aligned)
         rap = str(p.get("style", "")).lower() == "rap"
         track_ref = p.get("track")
-        pace = 1.0
+        pace, voice = 1.0, ""
+        loud = is_loud("sing", style_of(project.style))
         if track_ref:
             existing = next((t for t in project.tracks
                              if t.id == track_ref
@@ -595,12 +596,15 @@ def op_generate_melody(project: SongProject, p: dict) -> str:
             if existing is not None:
                 rap = rap or existing.vocal_style == "rap"
                 pace = getattr(existing, "vocal_pace", 1.0) or 1.0
+                loud = is_loud(existing.vocal_style, existing.vocal_genre)
+                voice = existing.demo_voice
 
         harmony = track_type == "backing_vocal"
 
         def gen(proj, sec):
             return music_gen.generate_vocal_melody(proj, sec, lines, rap=rap,
-                                                   harmony=harmony, pace=pace)
+                                                   harmony=harmony, pace=pace,
+                                                   loud=loud, voice=voice)
         return _generate(project, p, "rap flow" if rap else "vocal melody",
                          track_type, gen)
 

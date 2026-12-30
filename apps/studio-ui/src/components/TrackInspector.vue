@@ -261,9 +261,11 @@ loadLibraries()
         <label v-if="track.vocal_style !== 'rap'" class="field">{{ t('vocal.delivery') }}
           <select :value="track.vocal_style ?? 'sing'"
                   @change="track.vocal_style = ($event.target as HTMLSelectElement).value as Track['vocal_style']; save()">
-            <option value="sing">{{ t('addTrack.styleSing') }}</option>
+            <option value="sing">{{ vocalOptions?.loud_styles?.includes(genre)
+              ? t('vocal.loudStyle', { name: t('vocal.genre.' + genre) }) : t('addTrack.styleSing') }}</option>
             <option value="soft">{{ t('addTrack.styleSoft') }}</option>
-            <option value="powerful">{{ t('addTrack.stylePowerful') }}</option>
+            <option v-if="!vocalOptions?.loud_styles?.includes(genre) || track.vocal_style === 'powerful'"
+                    value="powerful">{{ t('addTrack.stylePowerful') }}</option>
           </select>
         </label>
         <label class="field">{{ t('vocal.autotune') }}

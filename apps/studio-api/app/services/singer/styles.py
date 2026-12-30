@@ -11,7 +11,7 @@ STYLES: dict[str, tuple[str, tuple[str, ...], str]] = {
     "rock": ("Powerful arena hard rock vocal",
              ("rock", "grunge", "hard rock"), "rock"),
     "punk": ("Raw emotional emo punk vocal",
-             ("punk", "emo", "hardcore", "ska-punk"), "rock"),
+             ("punk", "emo", "hardcore", "ska-punk"), "punk"),
     "metal": ("Symphonic metal operatic soprano/baritone", ("metal",), "rock"),
     "rap": ("Spoken word hip-hop rap vocal",
             ("rap", "hip hop", "hip-hop", "hiphop", "trap", "boom bap"),
@@ -46,8 +46,16 @@ STYLES: dict[str, tuple[str, tuple[str, ...], str]] = {
                 ("chanson", "kleinkunst"), "intimate"),
 }
 
+# sung at full strength unless the user asks for soft
+LOUD = ("rock", "punk", "metal")
+
 _KEYWORDS = sorted(((k, sid) for sid, (_, keys, _s) in STYLES.items()
                     for k in keys), key=lambda x: -len(x[0]))
+
+
+def is_loud(delivery: str, style: str) -> bool:
+    """Whether a voice gives all it has: high in its range, with force."""
+    return delivery == "powerful" or (delivery == "sing" and style in LOUD)
 
 
 def words_for(style: str) -> str:

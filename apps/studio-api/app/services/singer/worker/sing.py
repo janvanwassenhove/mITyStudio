@@ -50,6 +50,7 @@ BF = torch.bfloat16
 ACE = HOME / "ace"
 LANG = {"nl": "Dutch", "en": "English", "de": "German", "fr": "French"}
 VOICE = {"male": "male warm baritone", "female": "female lyric soprano"}
+TENOR = 61          # a man singing above this is told to be a tenor
 STEPS = 25          # more steps were not audibly better in the listening test
 STARTED = time.time()
 TAIL = 0.8          # seconds of silence kept after the last note
@@ -283,7 +284,7 @@ def encode(jobs: list[dict]):
         caption = (
             (f"{j['style']} performance, " if j.get("style") else "")
             + "Dry close-mic studio solo a cappella singing voice, "
-            f"{VOICE[j['gender']]}, {LANG[j['lang']]} vocal performance, clear "
+            f"{voice_type(j)}, {LANG[j['lang']]} vocal performance, clear "
             "expressive human singing voice"
             + (" matching reference singer timbre" if j.get("ref") else "")
             + (f", {j['mood']}" if j.get("mood") else "") + ", no instruments")
@@ -518,14 +519,19 @@ def load_svc():
 
 @torch.inference_mode()
 def convert(svc, wav24: np.ndarray, ref: str, notes: list[dict] | None = None,
-            tune: float = 0.0, slow: float = 1.0) -> np.ndarray:
+            tune: float = 0.0, slow: float = 1.0,
+            own_words: bool = False) -> np.ndarray:
+    """Give a recording the voice of `ref`. With `own_words` it only takes
+    over how that voice is coloured (`takes.colour`)."""
     # the model reads pitch at 50 Hz
     voices = known.setdefault("voices", {})
     who = (ref, Path(ref).stat().st_mtime)
     if who not in voices:
         voice = load_reference(ref, 24000)
         voices[who] = voice, pitch(voice, 24000, 20.0)
-    f0 = pitch(wav24, 24000, 20.0)
+    f0 = as_sung = pitch(wav24, 24000, 20.0)
+    octave = takes.octave_off(f0, 0.02, notes) if notes else 0
+    f0 = f0 * 2 ** (octave / 12)
     if notes and (tune or slow > 1):
         # speeding up later would turn vibrato into a bleat
         f0 = takes.tune_f0(f0, 0.02, notes, tune, 0.3 if slow > 1 else 1.0)
@@ -534,7 +540,11 @@ def convert(svc, wav24: np.ndarray, ref: str, notes: list[dict] | None = None,
         for pair in (voices[who], (wav24, f0)))
     out, _ = svc.infer(pw, gw, pf, gf, auto_shift=False, pitch_shift=0,
                        n_steps=32, cfg=3, use_fp16=True)
-    return out.squeeze().float().cpu().numpy()
+    out = out.squeeze().float().cpu().numpy()
+    if own_words and not octave:
+        out = takes.colour(takes.bend(wav24, 24000, as_sung, f0, 0.02), out,
+                           24000, slow)
+    return out
 
 
 # --- the band ----------------------------------------------------------------
@@ -705,7 +715,7 @@ def keep_raw(j: dict, best: list[tuple[dict, np.ndarray]]) -> None:
 def give_voice(j: dict, svc, k: int, w: np.ndarray, notes) -> None:
     if svc is not None and j.get("ref"):
         w = convert(svc, w, j["ref"], notes, j.get("tune", 0.0),
-                    j.get("slow", 1.0))
+                    j.get("slow", 1.0), "octave" in j or "slow" in j)
     # last of all: the voice model does not follow quick words either
     w = takes.faster(w, 24000, j.get("slow", 1.0), j.get("lead", 0.0))
     save(takes.version_path(Path(j["out"]), k), w)
@@ -747,13 +757,21 @@ def finish_versions(interrupted=lambda: False) -> None:
         shelf.back("svc", svc)
 
 
+def voice_type(j: dict) -> str:
+    """A "warm baritone" drops a high melody an octave."""
+    high = np.median([n["pitch"] for n in j["notes"]]) >= TENOR
+    return "male powerful tenor" if high and j["gender"] == "male" \
+        else VOICE[j["gender"]]
+
+
 def prepare(j: dict) -> None:
     """Place the melody in the singer's own range."""
     if j.get("ref") and not j.get("gender"):
         f0 = pitch(load_reference(j["ref"], 16000), 16000, 10.0)
         f0 = f0[f0 > 0]
         j["gender"] = "female" if len(f0) and np.median(f0) > 165 else "male"
-    shift = takes.octave_shift(j["notes"], j["gender"], j.get("spoken", False))
+    shift = j["octave"][j["gender"]] if "octave" in j else \
+        takes.octave_shift(j["notes"], j["gender"], j.get("spoken", False))
     j["notes"] = [dict(n, pitch=n["pitch"] + shift) for n in j["notes"]]
 
 
@@ -791,8 +809,10 @@ def sing(jobs: list[dict], spec: dict) -> None:
         for i, j in enumerate(todo):
             for k in range(per_round):
                 # another take starts from other noise, so it sounds different
+                # (seed 1 drops nearly every high melody an octave)
                 sung.append((j, sample(dit.model, j, null, silence,
-                                       seed + k + 1000 * j.get("take", 0))))
+                                       seed + k + 1000 * j.get("take", 0)
+                                       + ("octave" in j))))
                 say("progress", stage="sing",
                     value=round(base + width * len(sung)
                                 / (len(todo) * per_round), 3))

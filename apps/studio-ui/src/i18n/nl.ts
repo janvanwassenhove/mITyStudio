@@ -623,7 +623,8 @@ export default {
   },
   vocal: {
     fitsSong: 'Past bij het nummer ({name})', suggested: '{name} (past bij het nummer)',
-    delivery: 'Kracht', autotune: 'Autotune', sound: 'Klank van de stem',
+    delivery: 'Kracht',
+    loudStyle: 'Krachtig, zoals bij {name} hoort', autotune: 'Autotune', sound: 'Klank van de stem',
     adjust: 'Effecten zelf bijregelen ({n})',
     rapHint: 'Rap heeft een ander ritme. Maak een nieuwe melodie met de knop hieronder.',
     tune: {
@@ -639,7 +640,7 @@ export default {
     },
     sounds: {
       dry: 'Droog, dichtbij', pop: 'Pop, afgewerkt', intimate: 'Intiem', warm: 'Warm',
-      rock: 'Rock, rauw randje', hiphop: 'Hiphop, vooraan', hall: 'Grote zaal',
+      rock: 'Rock, rauw randje', punk: 'Punk, ruw en geschreeuwd', hiphop: 'Hiphop, vooraan', hall: 'Grote zaal',
       autotune: 'Autotune-effect', telephone: 'Door de telefoon',
     },
   },

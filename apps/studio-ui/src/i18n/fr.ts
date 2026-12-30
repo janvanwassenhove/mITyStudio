@@ -636,7 +636,8 @@ export default {
   },
   vocal: {
     fitsSong: 'Adapté à la chanson ({name})', suggested: '{name} (adapté à la chanson)',
-    delivery: 'Puissance', autotune: 'Autotune', sound: 'Son de la voix',
+    delivery: 'Puissance',
+    loudStyle: 'Puissant, comme il se doit pour {name}', autotune: 'Autotune', sound: 'Son de la voix',
     adjust: 'Régler les effets soi-même ({n})',
     rapHint: 'Le rap a un autre rythme. Écrivez une nouvelle mélodie avec le bouton ci-dessous.',
     tune: {
@@ -652,7 +653,7 @@ export default {
     },
     sounds: {
       dry: 'Sec, proche', pop: 'Pop, soigné', intimate: 'Intime', warm: 'Chaud',
-      rock: 'Rock, un peu brut', hiphop: 'Hip-hop, en avant', hall: 'Grande salle',
+      rock: 'Rock, un peu brut', punk: 'Punk, brut et crié', hiphop: 'Hip-hop, en avant', hall: 'Grande salle',
       autotune: 'Effet autotune', telephone: 'Au téléphone',
     },
   },

@@ -8,6 +8,7 @@ export interface VocalOptions {
   styles: string[]
   suggested_style: string
   sound_for_style: Record<string, string>
+  loud_styles?: string[]
   sounds: Record<string, Omit<Effect, 'id'>[]>
 }
 

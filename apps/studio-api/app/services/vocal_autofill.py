@@ -17,6 +17,7 @@ def ensure_vocal_melodies(project: SongProject) -> list[str]:
     clip on that track gets a generated melody (harmony for backing vocals).
     Returns human-readable log lines."""
     from .music_gen import generate_vocal_melody
+    from .singer.styles import is_loud
 
     lines_by_section: dict[str, list[str]] = {}
     for line in project.lyrics.lines:
@@ -38,7 +39,9 @@ def ensure_vocal_melodies(project: SongProject) -> list[str]:
                 project, section, lines_by_section[section.id],
                 rap=track.vocal_style == "rap",
                 harmony=track.track_type == "backing_vocal",
-                pace=getattr(track, "vocal_pace", 1.0) or 1.0)
+                pace=getattr(track, "vocal_pace", 1.0) or 1.0,
+                loud=is_loud(track.vocal_style, track.vocal_genre),
+                voice=track.demo_voice)
             if clip.note_events:
                 track.clips.append(clip)
                 out.append(f"{track.name}: melody written for "

@@ -35,6 +35,15 @@ hardest six lines, 84 words with two takes each: 46 words missing as written,
 6 at 1.4 times slower, 1 at 1.8 times, and 3 after the voice and the speeding
 up. Another stated tempo or another style changed nothing.
 
+**The words of the take, the colour of the voice**. The voice step is what blurs
+words. In a loud punk song the takes themselves missed 1 word of 228, and 41
+after the voice step. Both run in step at the same pitch, so for quick and loud
+phrases `takes.colour` keeps the take and lays the spectrum of the voice over it
+in broad strokes (200 Hz, 40 ms): 2 words missing, and 1.1 dB from the colour of
+the voice instead of 2.6. `takes.bend` first gives the take the corrected pitch
+curve. Calm songs still use the voice step as it is: whether a person's own voice
+stays as recognisable this way has to be judged by ear.
+
 **Honest about words**. When half the words of a line or more did not come
 through in the version that is used, the result names that line.
 
@@ -73,6 +82,23 @@ bar under the menu shows it on every screen.
 
 **Stop singing** ends the worker (`POST /api/voice/singer/stop`). The earlier
 voice stays, and playing does not start the singing again until asked.
+
+**Punk, rock and metal** are sung at full strength (`styles.is_loud`; "Soft"
+turns it off). What decides this is height, not the description. The same chorus
+an octave higher was 5 dB brighter and scored 0.70 instead of 0.32 on "shouted
+punk" against "calm" and "talking" (CLAP). The words "powerful belted" alone gave
+0.36. So:
+- one octave for the whole song, seven semitones higher for a man than at ease;
+- the caption calls a high male melody a tenor: with "warm baritone" the model
+  often fell back an octave, now in 2 of 6 takes, which the judge rejects. The
+  first starting point nearly always did, so loud songs skip it;
+- `generate_vocal_melody(loud=True)` puts the chorus above the verse, gives four
+  lines four courses, sings lines in pairs on one breath and holds the last note;
+- a take that is an octave off all the same is put back by the voice step
+  (`takes.octave_off`);
+- the sound "punk" adds more grit and a small room.
+
+A fiercer example of the voice for the voice step made no difference.
 
 **Rap** is spoken, not sung: `generate_vocal_melody` lays the words on the
 16th grid at talking speed, with the small rises and the falling line end of

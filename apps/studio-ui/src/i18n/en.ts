@@ -600,6 +600,7 @@ export default {
   },
   vocal: {
     fitsSong: 'Fits the song ({name})', suggested: '{name} (fits the song)', delivery: 'Power',
+    loudStyle: 'Powerful, as {name} needs',
     autotune: 'Autotune', sound: 'Vocal sound', adjust: 'Adjust the effects yourself ({n})',
     rapHint: 'Rap has another rhythm. Write a new melody with the button below.',
     tune: {
@@ -614,7 +615,7 @@ export default {
     },
     sounds: {
       dry: 'Dry, close by', pop: 'Pop, polished', intimate: 'Intimate', warm: 'Warm',
-      rock: 'Rock, rough edge', hiphop: 'Hip-hop, up front', hall: 'Large hall',
+      rock: 'Rock, rough edge', punk: 'Punk, shouted and raw', hiphop: 'Hip-hop, up front', hall: 'Large hall',
       autotune: 'Autotune effect', telephone: 'Through a telephone',
     },
   },

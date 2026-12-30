@@ -87,8 +87,11 @@ def vocal_fingerprint(project: SongProject, track: Track) -> str:
     # 1.10.34 sings quick phrases slowly first; only songs that have them,
     # and so lacked words before, are sung again for it
     from .singer.engine import phrases_of
+    from .singer.styles import is_loud
     quick = ":quick" if any(ph.slow > 1 for ph in phrases_of(project, track)) \
         else ""
+    if is_loud(track.vocal_style, track.vocal_genre):
+        quick += ":loud"                 # and rock is sung at full strength
     return (f"{track_fingerprint(project, track)}:"
             f"{hashlib.sha256(words.encode()).hexdigest()[:12]}:"
             f"{who}:v{VOCAL_ENGINE_VERSION}{quick}")

@@ -174,12 +174,13 @@ def vocal_options(style: str = "", bpm: float = 120) -> dict:
     a song in this style."""
     from ..models.song import SongProject, Track
     from ..services import vocal_sounds
-    from ..services.singer.styles import STYLES, style_of
+    from ..services.singer.styles import LOUD, STYLES, style_of
     song = SongProject(title="", style=style, bpm=min(max(bpm, 20), 300))
     fits = {genre: vocal_sounds.fitting_sound(song, Track(
         name="", track_type="lead_vocal", vocal_genre=genre))
         for genre in ("", *STYLES)}
     return {"styles": list(STYLES), "suggested_style": style_of(style),
+            "loud_styles": LOUD,
             "sound_for_style": fits,
             "sounds": {name: [e.model_dump(exclude={"id"}) for e in
                               vocal_sounds.effects_of(song, name)]

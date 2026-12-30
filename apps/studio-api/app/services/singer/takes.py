@@ -95,32 +95,45 @@ def slowness(notes: list[dict]) -> float:
 
 def faster(w: np.ndarray, sr: int, speed: float, lead: float) -> np.ndarray:
     """Bring a phrase that was sung slowly back to its tempo, at the same
-    pitch. Pieces of the recording are overlapped where they fit best, so
-    nothing is synthesised. The first note stays `lead` seconds from the
-    start."""
+    pitch. The first note stays `lead` seconds from the start."""
     if speed <= 1 or not len(w):
         return w
+    before = lead * sr
+    return _pieces(w, sr, lambda at: before + (at - before) * speed,
+                   int(before + (len(w) - before) / speed))
+
+
+def _pieces(w: np.ndarray, sr: int, source, length: int) -> np.ndarray:
+    """A recording with another timing: at sample `at` sounds what was at
+    `source(at)`. Pieces are overlapped where they fit best, so nothing is
+    synthesised."""
     hop = int(0.012 * sr)
     size, reach = 2 * hop, int(0.009 * sr)
     window = np.hanning(size + 1)[:-1].astype(np.float32)
-    x = np.concatenate([np.zeros(size), w, np.zeros(2 * (size + reach))]
+    edge = size + reach
+    x = np.concatenate([np.zeros(edge), w, np.zeros(2 * edge)]
                        ).astype(np.float32)
-    count = int((len(x) - 3 * size - 2 * reach) / (hop * speed))
-    out = np.zeros(count * hop + size, np.float32)
-    at = 0
-    for k in range(count):
-        want = int(k * hop * speed)
+    count = length // hop + 2
+    out = np.zeros((count + 1) * hop, np.float32)
+    # piece k is centred on sample k * hop
+    wants = np.clip(source(np.arange(count) * float(hop)) - hop + edge,
+                    0, len(x) - size).astype(int)
+    at = int(wants[0])
+    for k, want in enumerate(wants):
         if k:
             follow = x[at + hop:at + hop + size]
             low = max(0, want - reach)
             near = x[low:want + reach + size]
-            power = np.convolve(near ** 2, np.ones(size, np.float32), "valid")
-            at = low + int(np.argmax(np.correlate(near, follow, "valid")
-                                     / (np.sqrt(np.maximum(power, 0)) + 1e-3)))
+            if len(follow) == size and len(near) > size:
+                power = np.convolve(near ** 2, np.ones(size, np.float32),
+                                    "valid")
+                at = low + int(np.argmax(
+                    np.correlate(near, follow, "valid")
+                    / (np.sqrt(np.maximum(power, 0)) + 1e-3)))
+            else:
+                at = want
         out[k * hop:k * hop + size] += x[at:at + size] * window
-    skip = int(size / speed) - int(lead * sr * (1 - 1 / speed))
-    return out[skip:] if skip >= 0 else \
-        np.concatenate([np.zeros(-skip, np.float32), out])
+    return out[hop:hop + length]
 
 
 def pitch_error_cents(f0: np.ndarray, notes: list[dict]) -> float:
@@ -209,16 +222,82 @@ def tune_f0(f0: np.ndarray, hop: float, notes: list[dict],
     return out
 
 
+def octave_off(f0: np.ndarray, hop: float, notes: list[dict]) -> int:
+    """Semitones (0 or whole octaves) that bring a take back to the octave it
+    was written in: the model now and then sings all of it an octave lower."""
+    off = []
+    for n in notes:
+        sung = f0[int(n["onset"] / hop):int(n["offset"] / hop)]
+        sung = sung[sung > 0]
+        off.extend(n["pitch"] - 69 - 12 * np.log2(sung / 440.0))
+    return 12 * int(round(float(np.median(off)) / 12)) if off else 0
+
+
+def bend(w: np.ndarray, sr: int, f0: np.ndarray, wanted: np.ndarray,
+         hop: float) -> np.ndarray:
+    """The take itself with another pitch curve, for changes of less than a
+    semitone or two: it is played a little faster or slower from moment to
+    moment. What that shifts in time is put back in small steps."""
+    ratio = np.ones(len(f0))
+    m = (f0 > 0) & (wanted > 0)
+    ratio[m] = np.clip(wanted[m] / f0[m], 0.89, 1.12)
+    t = np.arange(len(w)) / sr
+    speed = np.interp(t, (np.arange(len(f0)) + 0.5) * hop, ratio)
+    place = np.concatenate([[0.0], np.cumsum(speed)[:-1]])     # in samples
+    out = np.interp(place, np.arange(len(w)), w).astype(np.float32)
+    if np.abs(place - np.arange(len(w))).max() < 0.012 * sr:
+        return out
+    return _pieces(out, sr, lambda at: np.interp(at, place,
+                                                 np.arange(len(w))), len(w))
+
+
+def colour(sung: np.ndarray, voice: np.ndarray, sr: int,
+           slow: float = 1.0) -> np.ndarray:
+    """The take itself, coloured like the voice. The voice step makes a new
+    recording that sounds like the person but mumbles; both run in step, at
+    the same pitch. So only its spectrum in broad strokes is taken over, and
+    the words and the force of the take stay."""
+    n = min(len(sung), len(voice))
+    size, hop = 1024, 256
+    window = np.hanning(size + 1)[:-1].astype(np.float32)
+    pad = np.zeros(size, np.float32)
+    a, b = (np.lib.stride_tricks.sliding_window_view(
+        np.concatenate([pad, x[:n], pad, pad]), size)[::hop] * window
+        for x in (sung, voice))
+    a, b = np.fft.rfft(a), np.fft.rfft(b)
+
+    def broad(x: np.ndarray) -> np.ndarray:
+        x = np.abs(x) ** 2
+        for width, axis in ((200 / (sr / size), 1),
+                            (0.04 * slow * sr / hop, 0)):
+            r = np.arange(-int(3 * width) - 1, int(3 * width) + 2)
+            bell = np.exp(-0.5 * (r / width) ** 2)
+            x = np.apply_along_axis(_smooth, axis, x, bell / bell.sum())
+        return x
+    ea, eb = broad(a), broad(b)
+    floor = float(ea.max()) * 1e-7 + 1e-12
+    gain = np.clip(np.sqrt((eb + floor) / (ea + floor)), 0.125, 8.0)
+    parts = np.fft.irfft(a * gain, size) * window
+    out = np.zeros(len(parts) * hop + size)
+    for k, x in enumerate(parts):
+        out[k * hop:k * hop + size] += x
+    return (out[size:size + n] / 1.5).astype(np.float32)
+
+
 def _smooth(x: np.ndarray, box: np.ndarray) -> np.ndarray:
     full = np.convolve(x, box, "full")
     a = (len(box) - 1) // 2
     return full[a:a + len(x)]
 
 
-def octave_shift(notes: list[dict], gender: str, spoken: bool = False) -> int:
+def octave_shift(notes: list[dict], gender: str, spoken: bool = False,
+                 loud: bool = False) -> int:
     """Semitones (whole octaves) that put a melody where this voice sings, or
-    rap where it talks."""
-    centre = (55 if gender == "male" else 65) - (7 if spoken else 0)
+    rap where it talks. A voice only gets loud and rough high in its range:
+    at ease a man sings an octave lower, close to talking."""
+    male = gender == "male"
+    centre = (55 if male else 65) - (7 if spoken else 0) \
+        + ((7 if male else 2) if loud else 0)
     middle = float(np.median([n["pitch"] for n in notes]))
     return min((-36, -24, -12, 0, 12, 24, 36),
                key=lambda s: (abs(middle + s - centre), abs(s)))

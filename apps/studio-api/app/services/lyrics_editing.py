@@ -34,6 +34,7 @@ def resync_section(project: SongProject, section_id: str) -> int:
     """Regenerate vocal melodies of one section from its current lyrics.
     Returns the number of clips re-synced."""
     from .music_gen import generate_vocal_melody
+    from .singer.styles import is_loud
 
     section = next((s for s in project.sections if s.id == section_id), None)
     if section is None:
@@ -51,7 +52,9 @@ def resync_section(project: SongProject, section_id: str) -> int:
                     project, section, lines,
                     rap=track.vocal_style == "rap",
                     harmony=track.track_type == "backing_vocal",
-                    pace=getattr(track, "vocal_pace", 1.0) or 1.0)
+                    pace=getattr(track, "vocal_pace", 1.0) or 1.0,
+                    loud=is_loud(track.vocal_style, track.vocal_genre),
+                    voice=track.demo_voice)
                 clip.note_events = new.note_events
                 clip.start_beat = new.start_beat
                 clip.duration_beats = new.duration_beats

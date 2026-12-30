@@ -717,8 +717,8 @@ def _vocal_step(bpm: float, pace: float) -> float:
 
 def _sung_rhythm(stresses: list[bool], step: float, room: float,
                  tempo_beats: float, hold: float,
-                 rng: random.Random, syncopate: bool = False
-                 ) -> list[tuple[float, float]]:
+                 rng: random.Random, syncopate: bool = False,
+                 loud: bool = False) -> list[tuple[float, float]]:
     """(onset, length) in beats per syllable, from the start of the phrase.
 
     Speech rhythm on a musical grid: stressed syllables fall on the strong
@@ -762,8 +762,9 @@ def _sung_rhythm(stresses: list[bool], step: float, room: float,
     if end > room * 1.25:
         # far too many words for these bars: nearly even, or the little words
         # become too short to sing
-        weights = [1.4 if s else 1.0 for s in stresses]
-        weights[-1] = 1.6
+        strong, weak, last = (1.5, 0.8, 2.6) if loud else (1.4, 1.0, 1.6)
+        weights = [strong if s else weak for s in stresses]
+        weights[-1] = last
         notes, at_beat = [], 0.0
         for w in weights:
             notes.append((at_beat, w * room / sum(weights)))
@@ -796,11 +797,29 @@ def _vocal_kind(section: Section) -> str:
     return re.sub(r"[\W\d_]+", "", name) or section.id
 
 
+def _is_chorus(section: Section) -> bool:
+    return bool(re.search(r"(?<!pre)(?<!pre[- ])(?<!voor)chorus|(?<!voor)(?<!voor[- ])refr",
+                          section.name, re.I))
+
+
+def _loud_shape(li: int, last_line: bool, chorus: bool):
+    """The course of a shouted line, 0 = low and 1 = high, by how far it is.
+    Every line another one: four times the same arch is what sounds flat."""
+    if last_line or li % 4 == 3:
+        return lambda x: 1 - x                      # from the top down home
+    if li % 2:
+        return lambda x: 1.0 if x < 0.75 else 0.5   # hammered on high notes
+    if chorus:
+        return lambda x: 0.3 + 0.7 * x              # up to a high held note
+    return lambda x: min(1.0, 2.5 * x)              # quickly up, and there
+
+
 def generate_vocal_melody(project: SongProject, section: Section,
                           lyrics_lines: list[str],
                           rap: bool = False,
                           harmony: bool = False,
-                          pace: float = 1.0) -> Clip:
+                          pace: float = 1.0, loud: bool = False,
+                          voice: str = "") -> Clip:
     """Singable vocal melody: exactly ONE note per syllable, so that every
     word lands on its own note.
 
@@ -809,7 +828,10 @@ def generate_vocal_melody(project: SongProject, section: Section,
     note. The tune of a line depends on the kind of section, not on the
     section itself: a chorus that returns is the same tune, which is what a
     listener expects (and it is sung only once). Rap has the same feeling for
-    the words, at the speed and with the small range of talking."""
+    the words, at the speed and with the small range of talking.
+
+    `loud` is for punk, rock and metal: a chorus well above the verse, lines
+    in pairs without a breath between them, and long last notes."""
     bpb = project.beats_per_bar
     length = section.length_bars * bpb
     scale = scale_notes(project.key)
@@ -824,6 +846,10 @@ def generate_vocal_melody(project: SongProject, section: Section,
 
     slot = length / len(lines)          # beats available per line
     center = 65 if section.energy > 0.6 else 62
+    chorus = _is_chorus(section)
+    loud = loud and not rap
+    if loud:
+        center = (64 if chorus else 59) + (5 if voice == "female" else 0)
     pace = max(pace, 0.5)
     language = lyric_text.resolve_lyrics_language(project)
     step = _vocal_step(project.bpm, pace * (0.5 if rap else 1.0))
@@ -877,6 +903,8 @@ def generate_vocal_melody(project: SongProject, section: Section,
                 space = room - offset
             breath = min(max(0.35 / beat_s, space * 0.12), space * 0.3) \
                 if not rap else min(0.12 / beat_s, space * 0.1)
+            if loud and last and li % 2 == 0 and li < len(lines) - 1:
+                breath = min(0.12 / beat_s, space * 0.05)
             # with bars to spare the words are drawn out instead of leaving
             # a hole in the middle of the song
             hold = (0.4 if rap else 2.0 if last else 1.4) / beat_s
@@ -885,7 +913,7 @@ def generate_vocal_melody(project: SongProject, section: Section,
             if rap:
                 slow = min(slow, 1.2 * rate)
             rhythm = _sung_rhythm(stresses[a:b], step, space - breath, slow,
-                                  hold, rng, syncopate=rap)
+                                  hold, rng, syncopate=rap, loud=loud)
             # the tune: from a chord note up to a high point past the middle,
             # and down again; the line ends open or, every second line, home
             def chord_at(beat: float) -> list[int]:
@@ -904,13 +932,26 @@ def generate_vocal_melody(project: SongProject, section: Section,
                        key=lambda k: abs(k - peak), default=peak)
             home = _nearest_octave(scale[0], center)
             pitch = low
+            course = _loud_shape(li, li == len(lines) - 1, chorus) \
+                if loud else None
+            if course:
+                top = low + rng.choice([5, 7])
+                pitch = min(chord_at(begin), key=lambda m: abs(
+                    m - low - (top - low) * course(0)))
             for k in range(size):
                 at, dur = rhythm[k]
                 beat = begin + at
                 line_shape = low + (top - low) * (
                     k / peak if k <= peak
                     else 1 - (k - peak) / max(size - 1 - peak, 1))
-                if k == size - 1:
+                if course:
+                    line_shape = low + (top - low) * course(
+                        k / max(size - 1, 1))
+                if k == size - 1 and course:
+                    choice, goal = chord_at(beat), line_shape
+                    if li % 4 == 3 or li == len(lines) - 1:
+                        goal = home
+                elif k == size - 1:
                     choice = chord_at(beat)
                     goal = home if last and li % 2 else line_shape
                 elif stresses[a + k]:

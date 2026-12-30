@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from ..services import project_repo, vocal_engine
+from ..services import project_repo, vocal_engine, vocal_sounds
 from ..services.project_repo import ProjectNotFound
 
 router = APIRouter(prefix="/api/projects", tags=["vocals"])
@@ -59,6 +59,11 @@ def sing_lyrics(project_id: str, track_id: str | None = None,
         if not new_tune or tunes() != before:
             break
         project.lyrics.tune += 1
+    if new_tune:                        # with the sound of today's app
+        for t in project.tracks:
+            if any(t.id == ref for ref, _ in singers) and any(
+                    e.params.get(vocal_sounds.AUTO) for e in t.effects.effects):
+                vocal_sounds.put_on(project, t, t.vocal_sound)
     errors = [r.error for r in results if not r.applied and r.error]
     if any(r.applied for r in results):
         project_repo.save_project(project)
