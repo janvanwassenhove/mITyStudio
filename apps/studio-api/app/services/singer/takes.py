@@ -13,6 +13,8 @@ from pathlib import Path
 import numpy as np
 
 HOP = 0.01   # seconds per frame of the f0 / loudness curves
+COMFORTABLE = 2.2    # syllables per second the model sings without skipping
+MAX_SLOW = 2.2
 
 
 def words(text: str) -> list[str]:
@@ -48,6 +50,77 @@ def compare_words(wanted: str, heard: str) -> tuple[float, int, int]:
     if "".join(a) == "".join(b):
         return 0.0, 0, 0
     return row[-1][0] / len(a), row[-1][1], row[-1][2]
+
+
+def unheard_lines(lines: list[str], heard: str) -> list[str]:
+    """The lyric lines of which half the words or more did not come through."""
+    wanted = [(i, w) for i, ln in enumerate(lines) for w in words(ln)]
+    b = words(heard)
+    # best alignment: how many wanted words are found, in order
+    best = [[0.0] * (len(b) + 1) for _ in range(len(wanted) + 1)]
+    for i, (_, x) in enumerate(wanted, 1):
+        for j, y in enumerate(b, 1):
+            best[i][j] = max(best[i - 1][j], best[i][j - 1],
+                             best[i - 1][j - 1] + _alike(x, y))
+    i, j, found = len(wanted), len(b), [0] * len(lines)
+    while i and j:
+        if best[i][j] == best[i - 1][j]:
+            i -= 1
+        elif best[i][j] == best[i][j - 1]:
+            j -= 1
+        else:
+            i, j = i - 1, j - 1
+            found[wanted[i][0]] += 1
+    return [ln for ln, n in zip(lines, found)
+            if words(ln) and n <= len(words(ln)) / 2]
+
+
+def _alike(a: str, b: str) -> float:
+    unlike = _unlike(a, b)
+    return 1.0 - unlike if unlike <= 0.6 else 0.0
+
+
+def slowness(notes: list[dict]) -> float:
+    """How many times slower a phrase must be sung for every word to come
+    through; 1 = as written. Above about three syllables per second the model
+    stays behind and then skips a whole line to catch up."""
+    n = min(8, len(notes))
+    if n < 4:
+        return 1.0
+    fastest = max(n / max(notes[i + n - 1]["end"] - notes[i]["start"], 0.1)
+                  for i in range(len(notes) - n + 1))
+    slow = round(min(fastest / COMFORTABLE, MAX_SLOW), 1)
+    return slow if slow >= 1.2 else 1.0
+
+
+def faster(w: np.ndarray, sr: int, speed: float, lead: float) -> np.ndarray:
+    """Bring a phrase that was sung slowly back to its tempo, at the same
+    pitch. Pieces of the recording are overlapped where they fit best, so
+    nothing is synthesised. The first note stays `lead` seconds from the
+    start."""
+    if speed <= 1 or not len(w):
+        return w
+    hop = int(0.012 * sr)
+    size, reach = 2 * hop, int(0.009 * sr)
+    window = np.hanning(size + 1)[:-1].astype(np.float32)
+    x = np.concatenate([np.zeros(size), w, np.zeros(2 * (size + reach))]
+                       ).astype(np.float32)
+    count = int((len(x) - 3 * size - 2 * reach) / (hop * speed))
+    out = np.zeros(count * hop + size, np.float32)
+    at = 0
+    for k in range(count):
+        want = int(k * hop * speed)
+        if k:
+            follow = x[at + hop:at + hop + size]
+            low = max(0, want - reach)
+            near = x[low:want + reach + size]
+            power = np.convolve(near ** 2, np.ones(size, np.float32), "valid")
+            at = low + int(np.argmax(np.correlate(near, follow, "valid")
+                                     / (np.sqrt(np.maximum(power, 0)) + 1e-3)))
+        out[k * hop:k * hop + size] += x[at:at + size] * window
+    skip = int(size / speed) - int(lead * sr * (1 - 1 / speed))
+    return out[skip:] if skip >= 0 else \
+        np.concatenate([np.zeros(-skip, np.float32), out])
 
 
 def pitch_error_cents(f0: np.ndarray, notes: list[dict]) -> float:
@@ -100,13 +173,14 @@ def version_path(path: Path, k: int) -> Path:
 
 
 def tune_f0(f0: np.ndarray, hop: float, notes: list[dict],
-            amount: float) -> np.ndarray:
+            amount: float, vibrato: float = 1.0) -> np.ndarray:
     """Draw a sung pitch curve towards the written notes. Up to one half only
     drifting is corrected and vibrato stays; at 1 every note is dead straight,
-    the well-known effect. Unvoiced frames (0) stay unvoiced."""
+    the well-known effect. `vibrato` is how much of the quick movement stays
+    besides that. Unvoiced frames (0) stay unvoiced."""
     amount = float(np.clip(amount, 0, 1))
     voiced = f0 > 0
-    if amount == 0 or not voiced.any() or not notes:
+    if (amount == 0 and vibrato == 1) or not voiced.any() or not notes:
         return f0
     t = np.arange(len(f0)) * hop
     # a note counts until the next one begins
@@ -128,7 +202,7 @@ def tune_f0(f0: np.ndarray, hop: float, notes: list[dict],
         slow[lo:hi + 1] = _smooth(part, box) / np.maximum(_smooth(weight, box),
                                                           1e-9)
     fast = off - slow
-    keep_slow, keep_fast = 1 - amount, 1 - max(0.0, 2 * amount - 1)
+    keep_slow, keep_fast = 1 - amount, vibrato * (1 - max(0.0, 2 * amount - 1))
     out = f0.astype(float).copy()
     new = target + slow * keep_slow + fast * keep_fast
     out[near] = 440.0 * 2 ** ((new[near] - 69) / 12)

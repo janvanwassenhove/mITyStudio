@@ -24,7 +24,7 @@ from .. import timing
 from ..audio_io import read_audio, resample_linear, write_wav
 from ..lyric_text import resolve_lyrics_language, spelled, syllable_count
 from . import pace, styles
-from .takes import version_path
+from .takes import slowness, unheard_lines, version_path
 from . import DEMO_VOICES, HERE, LANGUAGES, home, python_exe
 
 log = logging.getLogger(__name__)
@@ -97,10 +97,21 @@ Version = tuple[int, int]
 class Phrase:
     lines: list[str]
     notes: list[dict]        # pitch, start, end (seconds on the timeline)
+    spoken: bool = False
 
     @property
     def start(self) -> float:
         return self.notes[0]["start"]
+
+    @property
+    def slow(self) -> float:
+        """Quick phrases are sung this many times slower and sped up at the
+        end. Rap is talking: the model does that at full speed."""
+        return 1.0 if self.spoken else slowness(self.notes)
+
+    @property
+    def singing_time(self) -> float:
+        return (self.notes[-1]["end"] - self.start) * self.slow
 
     def line_starts(self) -> list[tuple[int, "Version"]]:
         """(index of the first note, version) of every line in it."""
@@ -108,15 +119,18 @@ class Phrase:
                 if "version" in n] or [(0, (0, 0))]
 
     def relative_notes(self) -> list[dict]:
-        """Notes from the phrase's own zero, one voice at a time."""
-        t0 = self.start - LEAD
+        """Notes from the phrase's own zero, one voice at a time, at the
+        tempo they are sung."""
+        slow = self.slow
         out = []
         for i, n in enumerate(self.notes):
             end = n["end"]
             if i + 1 < len(self.notes):
                 end = min(end, self.notes[i + 1]["start"])
-            out.append({"pitch": n["pitch"], "onset": _tidy(n["start"] - t0),
-                        "offset": _tidy(max(end, n["start"] + 0.08) - t0)})
+            end = max(end, n["start"] + 0.08)
+            out.append({"pitch": n["pitch"],
+                        "onset": _tidy((n["start"] - self.start) * slow + LEAD),
+                        "offset": _tidy((end - self.start) * slow + LEAD)})
         return out
 
 
@@ -195,17 +209,18 @@ def _syllables_only(project: SongProject, track: Track
 def phrases_of(project: SongProject, track: Track) -> list[Phrase]:
     pairs = sorted(lines_with_notes(project, track) or _syllables_only(
         project, track), key=lambda p: p[1][0]["start"])
+    spoken = track.vocal_style == "rap"
     out: list[Phrase] = []
     for text, notes in pairs:
         last = out[-1] if out else None
         if (last is not None
                 and notes[0]["start"] - last.notes[-1]["end"] <= MAX_GAP
-                and notes[0]["start"] >= last.notes[-1]["start"]
-                and notes[-1]["end"] - last.start <= MAX_PHRASE):
-            last.lines.append(text)
-            last.notes.extend(notes)
-        else:
-            out.append(Phrase([text], list(notes)))
+                and notes[0]["start"] >= last.notes[-1]["start"]):
+            both = Phrase([*last.lines, text], [*last.notes, *notes], spoken)
+            if both.singing_time <= MAX_PHRASE:
+                out[-1] = both
+                continue
+        out.append(Phrase([text], list(notes), spoken))
     return out
 
 
@@ -334,10 +349,10 @@ def run_worker(jobs: list[dict], takes: int = 2, rounds: int = 2) -> list[str]:
                 done, error = _converse(_running, spec, heard)
                 # one that was waiting may have given up just now: once more
                 # with an empty memory
-                full = error.startswith(MEMORY)
+                # one that had been working for a while can also trip over the
+                # graphics driver; a new one starts clean
                 error = error.removeprefix(MEMORY)
-                if done or (error and not full) or not waiting \
-                        or _stop.is_set():
+                if done or not waiting or _stop.is_set():
                     break
                 close_worker()
                 log.warning("the waiting singer stopped (%s); starting again",
@@ -518,6 +533,8 @@ def job_of(project: SongProject, ph: Phrase, take: int, s: Setup) -> dict:
         job["take"] = take
     if s.mood == MOODS["rap"]:
         job["spoken"] = True
+    if ph.slow > 1:
+        job.update(slow=ph.slow, lead=LEAD, bpm=project.bpm / ph.slow)
     if s.style:
         job["style"] = s.style
     key = hashlib.sha256(json.dumps(
@@ -528,6 +545,21 @@ def job_of(project: SongProject, ph: Phrase, take: int, s: Setup) -> dict:
     return {**job, "tune": s.tune, "ref": str(s.reference), "raw": str(raw),
             "out": str(_cache_dir() / f"sung_{key}{tuned}.wav"),
             "sung": raw.with_suffix(".json").exists()}
+
+
+def _not_heard(ph: Phrase, jobs: dict[Version, dict]) -> list[str]:
+    """Lines whose words the listener missed in the version the song uses."""
+    out = []
+    for text, (_, version) in zip(ph.lines, ph.line_starts()):
+        try:
+            found = json.loads(Path(jobs[version]["raw"]).with_suffix(".json")
+                               .read_text(encoding="utf-8"))["versions"]
+            heard = found[min(version[1], len(found) - 1)]["heard"]
+        except (OSError, ValueError, KeyError, IndexError):
+            continue                     # sung before this was written down
+        if text in unheard_lines(ph.lines, heard):
+            out.append(text)
+    return out
 
 
 def sing(project: SongProject, track: Track, reference: Path,
@@ -545,16 +577,19 @@ def sing(project: SongProject, track: Track, reference: Path,
         raise SingerError("there are no lyrics with a melody on this track yet")
 
     # a phrase with a line that had to be sung again exists in several takes
-    placed: list[tuple[Phrase, dict[Version, Path]]] = []
+    placed: list[tuple[Phrase, dict[Version, Path],
+                       dict[Version, dict]]] = []
     jobs: dict[str, dict] = {}
     for ph in phrases:
         wavs: dict[Version, Path] = {}
+        its: dict[Version, dict] = {}
         for take, pick in sorted({v for _, v in ph.line_starts()}):
             job = job_of(project, ph, take, s)
             job = jobs.setdefault(job["out"], job)
             job.setdefault("picks", []).append(pick)
             wavs[take, pick] = version_path(Path(job["out"]), pick)
-        placed.append((ph, wavs))
+            its[take, pick] = job
+        placed.append((ph, wavs, its))
     todo = [j for j in jobs.values() if not _finished(j)]
     if todo:
         for j in todo:
@@ -565,7 +600,8 @@ def sing(project: SongProject, track: Track, reference: Path,
                         f"{max(0, len(phrases) - new)} reused")
     total = max(int(project.duration_seconds() * SAMPLE_RATE), SAMPLE_RATE)
     stem = np.zeros(total, dtype=np.float32)
-    for ph, wavs in placed:
+    silent: list[str] = []
+    for ph, wavs, its in placed:
         sung = {}
         for version, wav in wavs.items():
             # a version that is gone: the best one of that take
@@ -578,6 +614,7 @@ def sing(project: SongProject, track: Track, reference: Path,
             warnings.append(f"line {ph.lines[0][:40]!r} was not sung")
         if not sung:
             continue
+        silent += _not_heard(ph, its)
         mono = _join_takes(ph, sung)
         at = int((ph.start - LEAD) * SAMPLE_RATE)
         if at < 0:
@@ -585,6 +622,9 @@ def sing(project: SongProject, track: Track, reference: Path,
         n = min(len(mono), total - at)
         if n > 0:
             stem[at:at + n] += mono[:n]
+    if silent:           # the screen translates this one, up to the colon
+        warnings.append("words missing in: "
+                        + " / ".join(dict.fromkeys(silent)))
     peak = float(np.abs(stem).max())
     if peak > 0.98:
         stem *= 0.98 / peak

@@ -63,6 +63,7 @@ export default {
     stopSingingTip: 'Stop met het maken van de zang of de band. Wat er al was, blijft.',
     singNow: 'Nu maken',
     singNowTip: 'Je hebt de zang of de band gestopt. Klik om ze alsnog te maken.',
+    wordsMissing: 'Niet alle woorden kwamen goed door in: {lines}. In de songtekst laat je zo’n zin met ↻ opnieuw zingen.',
   },
   ctx: {
     rename: 'Hernoemen…', renamePrompt: 'Nieuwe naam:', duplicate: 'Dupliceren',

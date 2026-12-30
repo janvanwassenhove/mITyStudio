@@ -118,7 +118,7 @@ test('the band plays while the voice is still being sung', async ({ page, reques
   let sung: (() => void) | undefined
   await page.route('**/render/auto?vocals=true', async (r) => {
     await new Promise<void>((ok) => { sung = ok })
-    await r.fulfill({ json: { ...idle, warnings: ['Lead: a line was not sung'] } })
+    await r.fulfill({ json: { ...idle, warnings: ['Lead: words missing in: ik zing een lied'] } })
   })
   await openSong(page, id)
   await page.locator('.transport .play').click()
@@ -129,7 +129,7 @@ test('the band plays while the voice is still being sung', async ({ page, reques
   await expect(page.getByRole('button', { name: en.transport.pause })).toBeEnabled()
   await expect.poll(() => !!sung).toBe(true)              // the song asked for it
   sung!()
-  await expect(page.getByRole('status').filter({ hasText: 'Lead: a line was not sung' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: en.transport.wordsMissing.replace('{lines}', 'ik zing een lied') })).toBeVisible()
 })
 
 test('singing can be stopped, and starts again only when asked', async ({ page, request }) => {

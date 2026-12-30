@@ -65,6 +65,7 @@ export default {
     stopSingingTip: 'Arrêter la création du chant ou du groupe. Ce qui existait déjà reste.',
     singNow: 'Créer maintenant',
     singNowTip: 'Vous avez arrêté le chant ou le groupe. Cliquez pour les créer quand même.',
+    wordsMissing: 'Des mots manquent dans : {lines}. Dans les paroles, ↻ fait rechanter la ligne.',
   },
   ctx: {
     rename: 'Renommer…', renamePrompt: 'Nouveau nom :', duplicate: 'Dupliquer',

@@ -63,6 +63,7 @@ export default {
     stopSingingTip: 'Gesang oder Bandaufnahme nicht weiter erstellen. Was schon da war, bleibt.',
     singNow: 'Jetzt erstellen',
     singNowTip: 'Du hast Gesang oder Band gestoppt. Klicke, um sie doch zu erstellen.',
+    wordsMissing: 'Nicht alle Wörter kamen durch in: {lines}. Im Songtext singt ↻ so eine Zeile neu.',
   },
   ctx: {
     rename: 'Umbenennen…', renamePrompt: 'Neuer Name:', duplicate: 'Duplizieren',

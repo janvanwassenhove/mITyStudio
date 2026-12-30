@@ -4,6 +4,7 @@ a graphics card and is checked by hand (docs/singing-quality.md)."""
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -85,6 +86,25 @@ def test_a_repeated_chorus_is_sung_once(workspace, fake_singer, tmp_path):
     p.lyrics.lines[1].text = "dit is het einde"
     engine.sing(p, track, ref, None, out)
     assert len(fake_singer) == 2
+
+
+def test_quick_lines_end_up_in_time_and_missing_words_are_told(
+        workspace, fake_singer, tmp_path):
+    line = "nu ga ik heel erg snel weg"                     # 7 syllables
+    p, track = _song([(line, 0, 7), ("en ik kom niet meer terug", 7, 7)], bpm=250)
+    ref, out = tmp_path / "ref.wav", tmp_path / "stem.wav"
+    write_wav(ref, np.zeros((RATE, 1), np.float32), RATE)
+    assert engine.sing(p, track, ref, None, out)[1] == []
+    job, = fake_singer
+    assert job["slow"] > 1.5 and job["notes"][-1]["offset"] > 5
+    data, rate = read_audio(out)
+    loud = np.flatnonzero(np.abs(data[:, 0]) > 0.05) / rate
+    assert loud[0] < 0.05 and abs(loud[-1] - 14 * 0.24) < 0.1     # as written
+    # the listener heard only the first line
+    Path(job["raw"]).with_suffix(".json").write_text(json.dumps(
+        {"versions": [{"heard": line}]}), encoding="utf-8")
+    assert engine.sing(p, track, ref, None, out)[1] == [
+        "words missing in: en ik kom niet meer terug"]
 
 
 # --- choosing a take ---------------------------------------------------------
@@ -416,8 +436,10 @@ def test_stress_follows_speech(lang, line, want):
     assert "".join("1" if x else "0" for x in got) == want
 
 
-def test_a_waiting_singer_that_runs_out_of_memory_starts_again(
-        workspace, tmp_path, monkeypatch):
+@pytest.mark.parametrize("code,message", [
+    ("gpu_memory", "full"), ("failed", "RuntimeError: already mapped")])
+def test_a_waiting_singer_that_fails_starts_again(
+        workspace, tmp_path, monkeypatch, code, message):
     """The second song in the same process fails; the user does not notice."""
     import sys
 
@@ -428,8 +450,8 @@ from pathlib import Path
 print("started", file=sys.stderr, flush=True)
 for n, line in enumerate(sys.stdin):
     if n:
-        print(json.dumps({"event": "error", "code": "gpu_memory",
-                          "message": "full"}), flush=True)
+        print(json.dumps({"event": "error", "code": "CODE",
+                          "message": "MESSAGE"}), flush=True)
         break
     for j in json.loads(Path(line.strip()).read_text())["jobs"]:
         if j["lyrics"] == ["too much"]:
@@ -438,7 +460,7 @@ for n, line in enumerate(sys.stdin):
             sys.exit(1)
         Path(j["out"]).write_text("sung")
     print(json.dumps({"event": "finished"}), flush=True)
-''', encoding="utf-8")
+'''.replace("CODE", code).replace("MESSAGE", message), encoding="utf-8")
     monkeypatch.setattr(engine, "HERE", tmp_path)
     monkeypatch.setattr(engine, "python_exe", lambda: Path(sys.executable))
     monkeypatch.setattr(engine, "keep_loaded", True)

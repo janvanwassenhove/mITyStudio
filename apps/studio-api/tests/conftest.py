@@ -50,6 +50,7 @@ def fake_singer(workspace, monkeypatch):
     from app.services import singer
     from app.services.audio_io import read_audio, write_wav
     from app.services.singer import engine
+    from app.services.singer.takes import faster
 
     jobs_seen: list[dict] = []
 
@@ -68,6 +69,8 @@ def fake_singer(workspace, monkeypatch):
         for j in jobs:
             data = hum(j["notes"]) if "notes" in j \
                 else read_audio(Path(j["src"]))[0].mean(axis=1)
+            data = faster(data, engine.SAMPLE_RATE, j.get("slow", 1.0),
+                          j.get("lead", 0.0))
             write_wav(Path(j["out"]), data[:, None], engine.SAMPLE_RATE)
         return [f"sang {len(j.get('notes', []))} notes" for j in jobs]
 

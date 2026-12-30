@@ -20,8 +20,23 @@ new one was chosen.
    twice, counts as wrong.
 4. **The voice**. SoulX-Singer gives the winning take the chosen voice, from
    twelve seconds of that person (`reference.py`), or of a demo voice.
-5. **Placing**. Phrases are kept on disk by content. Changing one line sings
+5. **Back to tempo** (`takes.faster`), for quick phrases only, see below.
+6. **Placing**. Phrases are kept on disk by content. Changing one line sings
    one phrase again; a repeated chorus is sung once.
+
+**Quick words**. The singing model keeps up to about two and a half syllables
+per second. Above three it falls behind the melody and skips a whole line to
+catch up: in a punk song at 174 bpm that cost 12 to 16 words per phrase, however
+short the phrases were made. So a quick phrase (`takes.slowness`) is sung up to
+2.2 times slower, gets its voice at that tempo, and is sped up last of all. The
+order matters, because the voice model blurs quick words too. Vibrato is calmed
+first, or it would bleat. Rap is talking and does not need this. Measured on the
+hardest six lines, 84 words with two takes each: 46 words missing as written,
+6 at 1.4 times slower, 1 at 1.8 times, and 3 after the voice and the speeding
+up. Another stated tempo or another style changed nothing.
+
+**Honest about words**. When half the words of a line or more did not come
+through in the version that is used, the result names that line.
 
 **Sing this line again** raises `take` on the lyric line (and on the same words
 elsewhere, so a chorus stays the same). The phrase is sung from another
@@ -144,6 +159,10 @@ ear, blind, on the same line, before replacing anything.
   nothing is sung and the app says why.
 - **The lyrics' language matters**: Dutch, English, French and German. It is
   detected from the text when nobody set it.
+- **A worker that stumbles gets one fresh start.** After working for a while the
+  graphics driver can refuse something it did before ("resource already
+  mapped"). A waiting worker that fails is replaced once; a fresh one that fails
+  says why.
 - **Write for a singer**: 5 to 12 syllables per line, numbers written
   out, about two bars per line. The chat planner is told the same.
 

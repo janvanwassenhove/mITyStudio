@@ -245,9 +245,14 @@ async function setTimeSig(ts: string) {
 
 const waiting = computed(() => playback.loading || playback.preparing)
 
+const warnings = computed(() => playback.renderWarnings.map((w) => {
+  const lines = w.split('words missing in: ')[1]
+  return lines ? t('transport.wordsMissing', { lines }) : w
+}))
+
 // For screen readers: always in the page, so that changes are spoken.
 const spoken = computed(() => recStatus.value
-  || (waiting.value ? t('transport.preparing') : playback.renderWarnings.join('. ')))
+  || (waiting.value ? t('transport.preparing') : warnings.value.join('. ')))
 </script>
 
 <template>
@@ -286,8 +291,8 @@ const spoken = computed(() => recStatus.value
             @click="studio.redo()"><Redo2 :size="16" aria-hidden="true" /></button>
     <span class="sr-only" role="status">{{ spoken }}</span>
     <span v-if="waiting" class="preparing" aria-hidden="true">{{ t('transport.preparing') }}</span>
-    <span v-else-if="playback.renderWarnings.length" class="preparing" aria-hidden="true"
-          :title="playback.renderWarnings.join('\n')">{{ playback.renderWarnings[0] }}</span>
+    <span v-else-if="warnings.length" class="preparing" aria-hidden="true"
+          :title="warnings.join('\n')">{{ warnings[0] }}</span>
     <button v-if="playback.singingStopped && !playback.singing" class="small"
             :title="t('transport.singNowTip')" @click="playback.singNow()">{{ t('transport.singNow') }}</button>
     <span v-if="recStatus" class="dim small" aria-hidden="true">{{ recStatus }}</span>

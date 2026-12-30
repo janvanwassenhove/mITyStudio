@@ -374,7 +374,12 @@ class Dit:
                 if not self.streams[i]:
                     x[0].data = x[1].to(DEV)
                 elif not x[1].is_pinned():
-                    x[1] = x[1].pin_memory()
+                    try:
+                        x[1] = x[1].pin_memory()
+                    except RuntimeError:
+                        # the driver may refuse when memory is tight; it is
+                        # only faster this way
+                        pass
                     x[0].data = x[1]
         free()
         stamp(f"singing model loaded, {resident} of 32 blocks on the card")
@@ -513,7 +518,7 @@ def load_svc():
 
 @torch.inference_mode()
 def convert(svc, wav24: np.ndarray, ref: str, notes: list[dict] | None = None,
-            tune: float = 0.0) -> np.ndarray:
+            tune: float = 0.0, slow: float = 1.0) -> np.ndarray:
     # the model reads pitch at 50 Hz
     voices = known.setdefault("voices", {})
     who = (ref, Path(ref).stat().st_mtime)
@@ -521,8 +526,9 @@ def convert(svc, wav24: np.ndarray, ref: str, notes: list[dict] | None = None,
         voice = load_reference(ref, 24000)
         voices[who] = voice, pitch(voice, 24000, 20.0)
     f0 = pitch(wav24, 24000, 20.0)
-    if notes and tune:
-        f0 = takes.tune_f0(f0, 0.02, notes, tune)
+    if notes and (tune or slow > 1):
+        # speeding up later would turn vibrato into a bleat
+        f0 = takes.tune_f0(f0, 0.02, notes, tune, 0.3 if slow > 1 else 1.0)
     (pw, pf), (gw, gf) = (
         [torch.from_numpy(x.astype(np.float32))[None].to(DEV) for x in pair]
         for pair in (voices[who], (wav24, f0)))
@@ -698,7 +704,10 @@ def keep_raw(j: dict, best: list[tuple[dict, np.ndarray]]) -> None:
 
 def give_voice(j: dict, svc, k: int, w: np.ndarray, notes) -> None:
     if svc is not None and j.get("ref"):
-        w = convert(svc, w, j["ref"], notes, j.get("tune", 0.0))
+        w = convert(svc, w, j["ref"], notes, j.get("tune", 0.0),
+                    j.get("slow", 1.0))
+    # last of all: the voice model does not follow quick words either
+    w = takes.faster(w, 24000, j.get("slow", 1.0), j.get("lead", 0.0))
     save(takes.version_path(Path(j["out"]), k), w)
 
 

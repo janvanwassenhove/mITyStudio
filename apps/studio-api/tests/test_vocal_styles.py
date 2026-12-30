@@ -218,6 +218,86 @@ def test_a_stutter_is_sung_again():
     assert takes.compare_words("bij mij vannacht", "bij mij van nacht") == (0, 0, 0)
 
 
+# --- quick words --------------------------------------------------------------
+
+def _quick(lines=2, gap=0.24, start=0.0, **kw):
+    """Lines of eight syllables, as in fast punk."""
+    notes = [{"pitch": 60, "start": start + 2.2 * k + gap * i,
+              "end": start + 2.2 * k + gap * (i + 0.95)}
+             for k in range(lines) for i in range(8)]
+    return engine.Phrase(["la " * 8] * lines, notes, **kw)
+
+
+def test_quick_phrases_are_sung_slower():
+    ph = _quick()
+    assert 1.7 <= ph.slow <= 2.2
+    notes = ph.relative_notes()
+    assert notes[0]["onset"] == engine.LEAD
+    assert notes[8]["onset"] == pytest.approx(engine.LEAD + 2.2 * ph.slow, abs=.01)
+    # at an ordinary tempo, and for rap, nothing changes
+    assert _quick(1, gap=0.45).slow == 1 and _quick(spoken=True).slow == 1
+    p, t = _song()
+    job = engine.job_of(p, _quick(), 0, engine.Setup(
+        "nl", "", "", 0.0, "v", Path("ref"), "male"))
+    assert job["bpm"] == p.bpm / job["slow"] and job["lead"] == engine.LEAD
+
+
+def test_a_slow_phrase_fits_the_model():
+    p, t = _song()
+    p.lyrics.lines, clip = [], t.clips[0]
+    clip.note_events = []
+    for k in range(12):
+        text = " ".join(["la"] * 8)
+        p.lyrics.lines.append(LyricsLine(section_id=p.sections[0].id, text=text))
+        clip.note_events += [NoteEvent(midi_note=60, start_beat=5 * k + i * 0.5,
+                                       duration_beats=0.45, lyric_syllable="la")
+                             for i in range(8)]
+    phrases = engine.phrases_of(p, t)
+    assert sum(len(ph.lines) for ph in phrases) == 12
+    assert all(ph.slow > 1 and ph.relative_notes()[-1]["offset"]
+               <= engine.MAX_PHRASE + engine.LEAD + 0.01 for ph in phrases)
+    # the voice is made again for a song that had them, and only then
+    from app.services import vocal_engine as ve
+    assert ve.vocal_fingerprint(p, t).endswith(":quick")
+    assert not ve.vocal_fingerprint(*_song()).endswith(":quick")
+
+
+def test_speeding_up_keeps_pitch_and_place():
+    sr, lead, speed = 24000, 0.25, 1.8
+    t = np.arange(int(4 * sr)) / sr
+    w = np.where((t > lead) & (t < 3.2), np.sin(2 * np.pi * 220 * t), 0)
+    out = takes.faster(w.astype(np.float32), sr, speed, lead)
+    loud = np.flatnonzero(np.abs(out) > 0.3) / sr
+    assert loud[0] == pytest.approx(lead, abs=0.02)
+    assert loud[-1] == pytest.approx(lead + (3.2 - lead) / speed, abs=0.03)
+    part = out[int(0.5 * sr):int(1.5 * sr)]
+    peak = np.argmax(np.abs(np.fft.rfft(part))) * sr / len(part)
+    assert peak == pytest.approx(220, abs=2)
+    rms = np.sqrt(np.convolve(part ** 2, np.ones(480) / 480, "valid"))
+    assert rms.min() > 0.6                                 # no holes, no stutter
+    assert takes.faster(w, sr, 1.0, lead) is w
+
+
+def test_vibrato_is_calmed_before_speeding_up():
+    t = np.arange(150) * 0.02
+    f0 = 220 * 2 ** (0.5 * np.sin(2 * np.pi * 5.5 * t) / 12)
+    calm = takes.tune_f0(f0, 0.02, [{"onset": 0, "offset": 3, "pitch": 57}],
+                         0.0, 0.3)
+    assert np.std(calm[20:-20]) < 0.45 * np.std(f0[20:-20])
+
+
+def test_lines_that_did_not_come_through_are_named():
+    lines = ["De hond slaapt op de mat", "De kat zit in het raam",
+             "En niemand doet de deur dicht"]
+    assert takes.unheard_lines(lines, " ".join(lines)) == []
+    assert takes.unheard_lines(
+        lines, "De hond slaapt op de mat. En niemand doet de deur dicht.") \
+        == [lines[1]]
+    # one wrong word is no reason to complain
+    assert takes.unheard_lines(lines[:1], "de hond slaap op een mat") == []
+    assert takes.unheard_lines(lines[:1], "") == lines[:1]
+
+
 # --- choosing between takes --------------------------------------------------
 
 def test_choosing_another_take(client, workspace, monkeypatch):

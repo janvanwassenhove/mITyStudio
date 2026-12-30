@@ -60,6 +60,7 @@ export default {
     stopSingingTip: 'Stop making the vocals or the band recording. What was there already stays.',
     singNow: 'Make it now',
     singNowTip: 'You stopped the vocals or the band. Click to make them after all.',
+    wordsMissing: 'Not all words came through in: {lines}. In the lyrics, ↻ sings such a line again.',
   },
   ctx: {
     rename: 'Rename…', renamePrompt: 'New name:', duplicate: 'Duplicate', delete: 'Delete…',

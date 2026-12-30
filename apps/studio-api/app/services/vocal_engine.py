@@ -84,9 +84,14 @@ def vocal_fingerprint(project: SongProject, track: Track) -> str:
         if v.profile is not None else v.demo
     words = json.dumps([project.lyrics.language, [
         [ln.section_id, ln.text, ln.take, ln.pick] for ln in project.lyrics.lines]])
+    # 1.10.34 sings quick phrases slowly first; only songs that have them,
+    # and so lacked words before, are sung again for it
+    from .singer.engine import phrases_of
+    quick = ":quick" if any(ph.slow > 1 for ph in phrases_of(project, track)) \
+        else ""
     return (f"{track_fingerprint(project, track)}:"
             f"{hashlib.sha256(words.encode()).hexdigest()[:12]}:"
-            f"{who}:v{VOCAL_ENGINE_VERSION}")
+            f"{who}:v{VOCAL_ENGINE_VERSION}{quick}")
 
 
 def sing_again(project: SongProject, line_ids: list[str]) -> list[str]:
