@@ -320,6 +320,7 @@ export default {
     },
     nobody: 'Aucune application n’a accès', attention: '{n} point à voir | {n} points à voir',
     chooseOther: 'Choisir une autre IA',
+    installClaudeInApp: 'Vous utilisez Claude Code dans l’app Claude ? Alors ceci n’est pas nécessaire : l’accès pour « Claude » suffit.',
   },
   samples: {
     added: '{name} ajouté', searchPh: 'Chercher par nom, type ou étiquette',

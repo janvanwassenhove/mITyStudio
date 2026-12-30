@@ -316,6 +316,7 @@ export default {
     nobody: 'Keine App hat Zugriff',
     attention: '{n} Punkt braucht Aufmerksamkeit | {n} Punkte brauchen Aufmerksamkeit',
     chooseOther: 'Andere KI wählen',
+    installClaudeInApp: 'Nutzt du Claude Code in der Claude-App? Dann brauchst du das nicht: Der Zugriff für „Claude“ genügt.',
   },
   samples: {
     added: '{name} hinzugefügt', searchPh: 'Nach Name, Art oder Tag suchen',

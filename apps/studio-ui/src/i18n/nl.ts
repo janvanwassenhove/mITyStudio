@@ -313,6 +313,7 @@ export default {
     },
     nobody: 'Geen app heeft toegang', attention: '{n} aandachtspunt | {n} aandachtspunten',
     chooseOther: 'Een andere AI kiezen',
+    installClaudeInApp: 'Gebruik je Claude Code in de Claude-app? Dan heb je dit niet nodig: toegang voor “Claude” volstaat.',
   },
   samples: {
     added: '{name} toegevoegd', searchPh: 'Zoek op naam, soort of tag',

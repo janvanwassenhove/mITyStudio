@@ -2,7 +2,7 @@
 /** How to install Claude Code, for people who never opened a terminal. */
 import { useI18n } from 'vue-i18n'
 
-defineProps<{ next: string }>()
+defineProps<{ next: string; note: string }>()
 const { t } = useI18n()
 const LINE = 'irm https://claude.ai/install.ps1 | iex'
 </script>
@@ -14,6 +14,6 @@ const LINE = 'irm https://claude.ai/install.ps1 | iex'
     <li>{{ t('settings.installSignIn') }}</li>
     <li>{{ next }}</li>
   </ol>
-  <p class="note">{{ t('settings.installClaudeOther') }}</p>
+  <p class="note">{{ note }}</p>
   <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener">{{ t('settings.installPage', { name: 'Claude Code' }) }}</a>
 </template>

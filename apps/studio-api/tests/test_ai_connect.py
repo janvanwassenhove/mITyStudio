@@ -138,6 +138,30 @@ def test_claude_code_uses_its_own_command(client, home, monkeypatch):
     assert _state(client)["claude_code"]["connected"]
 
 
+def test_claude_code_inside_vs_code_counts(client, home, monkeypatch):
+    from app.services import ai_connect
+    name = "claude.exe" if ai_connect.sys.platform == "win32" else "claude"
+
+    def install(editor, version, complete=True):
+        d = home / editor / "extensions" / f"anthropic.claude-code-{version}-x"
+        exe = d / "resources" / "native-binary" / name
+        (exe.parent if complete else d).mkdir(parents=True)
+        if complete:
+            exe.write_bytes(b"")
+        return str(exe)
+
+    install(".vscode", "2.1.99")
+    assert _state(client)["claude_code"]["installed"]
+    newest = install(".vscode", "2.1.330")
+    install(".cursor", "2.1.287")
+    install(".vscode", "2.1.331", complete=False)      # still being installed
+    calls = []
+    monkeypatch.setattr(ai_connect.subprocess, "run", lambda cmd, **_k: (
+        calls.append(cmd), subprocess.CompletedProcess(cmd, 0, "", ""))[1])
+    assert _put(client, "claude_code", True).status_code == 200
+    assert calls[-1][:4] == [newest, "mcp", "add", "mitystudio"]
+
+
 def test_desktop_audio_tools_are_passed_on(home, monkeypatch):
     from app.services import ai_connect
     monkeypatch.setenv("MITY_FFMPEG_PATH", "C:\\x\\ffmpeg.exe")

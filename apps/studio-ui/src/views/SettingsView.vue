@@ -238,7 +238,7 @@ const GET: Record<string, string> = {
               <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">{{ t('settings.gptUsage') }}</a></p>
             <details v-if="p === 'claude_code' && ai.blocked" open>
               <summary>{{ t('settings.howInstall') }}</summary>
-              <InstallClaude :next="t('settings.installThenTest')" />
+              <InstallClaude :next="t('settings.installThenTest')" :note="t('settings.installClaudeOther')" />
             </details>
             <label v-if="p === 'custom'" class="field">{{ t('settings.baseUrl') }}
               <input v-model="settings.base_url" placeholder="http://localhost:11434/v1" @change="loadModels" />
@@ -282,7 +282,7 @@ const GET: Record<string, string> = {
           {{ a.connected ? t('settings.aiConnected') : a.installed ? t('settings.aiNotConnected') : t('settings.aiMissing') }}</span>
           <details v-if="!a.installed && !a.connected && a.id === 'claude_code'">
             <summary>{{ t('settings.howInstall') }}</summary>
-            <InstallClaude :next="t('settings.installBack')" />
+            <InstallClaude :next="t('settings.installBack')" :note="t('settings.installClaudeInApp')" />
           </details>
           <details v-else-if="!a.installed && !a.connected && GET[a.id]">
             <summary>{{ t('settings.howInstall') }}</summary>

@@ -88,9 +88,29 @@ def _antigravity_file() -> Path | None:
     return gemini / "config" / "mcp_config.json" if found else None
 
 
+_EDITORS = (".vscode", ".vscode-insiders", ".cursor", ".windsurf")
+
+
+def _editor_claude_exe() -> str | None:
+    """The copy inside the Claude Code extension of VS Code and its relatives.
+    Every copy of Claude Code reads the same settings, so for giving access
+    this one is as good as a separate installation. Updates leave the older
+    versions behind; the newest one counts."""
+    name = "claude.exe" if sys.platform == "win32" else "claude"
+    found = []
+    for editor in _EDITORS:
+        for d in (Path.home() / editor / "extensions").glob(
+                "anthropic.claude-code-*"):
+            exe = d / "resources" / "native-binary" / name
+            version = re.match(r"anthropic\.claude-code-(\d+)\.(\d+)\.(\d+)", d.name)
+            if version and exe.is_file():
+                found.append((tuple(map(int, version.groups())), str(exe)))
+    return max(found)[1] if found else None
+
+
 def _claude_code_exe() -> str | None:
     from .llm.subscription import claude_exe
-    return claude_exe()
+    return claude_exe() or _editor_claude_exe()
 
 
 # --- file editing ---------------------------------------------------------
@@ -183,7 +203,8 @@ def _claude_code(*args: str) -> subprocess.CompletedProcess:
     try:
         return subprocess.run([exe, "mcp", *args], capture_output=True,
                               encoding="utf-8", errors="replace", timeout=60,
-                              stdin=subprocess.DEVNULL)
+                              stdin=subprocess.DEVNULL, creationflags=getattr(
+                                  subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ConnectError(f"Claude Code did not respond: {e}") from e
 

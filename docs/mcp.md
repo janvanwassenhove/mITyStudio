@@ -5,7 +5,7 @@ the studio's tools, so there is no API key and no per-provider model setup.
 
 | Subscription | App to use |
 |---|---|
-| Claude | Claude desktop app or Claude Code |
+| Claude | Claude desktop app or Claude Code (also inside VS Code) |
 | ChatGPT | ChatGPT desktop app or Codex |
 | Google AI | Antigravity |
 

@@ -301,6 +301,7 @@ export default {
     nobody: 'No app has access',
     attention: '{n} thing needs attention | {n} things need attention',
     chooseOther: 'Choose another AI',
+    installClaudeInApp: 'Do you use Claude Code inside the Claude app? Then you do not need this: access for “Claude” is enough.',
   },
   samples: {
     added: 'Added {name}', searchPh: 'Search by name, kind or tag', noResults: 'Nothing found.',
